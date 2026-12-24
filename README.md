@@ -7,7 +7,7 @@ what it really cost and what it earned. You run it on your own server at home.
 ## Status
 
 Early development. Do not use it for real devices yet. You can set a password
-and a home currency, log in and log out. Adding devices comes next.
+and a home currency, and add, edit and delete devices. Lots and prices come next.
 
 ## Try it
 
