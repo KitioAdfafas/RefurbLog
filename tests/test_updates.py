@@ -8,6 +8,8 @@ from datetime import datetime, timedelta
 import pytest
 from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
+from alembic.script import ScriptDirectory
+from sqlalchemy import create_engine, inspect
 from sqlalchemy.exc import IntegrityError
 
 from refurblog import create_app
@@ -95,6 +97,10 @@ def run(db_file, command):
 def version(db_file):
     [(number,)] = run(db_file, "SELECT version_num FROM alembic_version")
     return number
+
+
+def newest_version():
+    return ScriptDirectory(str(MIGRATIONS)).get_current_head()
 
 
 def set_version(db_file, number):
@@ -275,7 +281,7 @@ def test_read_only_database_is_explained(data_dir):
 def test_empty_database_file_counts_as_a_first_start(data_dir):
     (data_dir / "refurblog.db").touch()
     create_app(data_dir)
-    assert version(data_dir / "refurblog.db") == "0001"
+    assert version(data_dir / "refurblog.db") == newest_version()
 
 
 def test_database_and_backups_are_private(old):
@@ -288,15 +294,29 @@ def test_database_and_backups_are_private(old):
 def test_data_folder_name_can_have_special_characters(tmp_path):
     folder = tmp_path / "100% my #1 data?"
     create_app(folder)
-    assert version(folder / "refurblog.db") == "0001"
+    assert version(folder / "refurblog.db") == newest_version()
     copy_database(folder / "refurblog.db", folder / "copy.db")
-    assert version(folder / "copy.db") == "0001"
+    assert version(folder / "copy.db") == newest_version()
 
 
 def test_tables_match_the_migrations(data_dir):
     create_app(data_dir)
     with make_engine(data_dir / "refurblog.db").connect() as connection:
         assert compare_metadata(MigrationContext.configure(connection), Base.metadata) == []
+
+
+def test_rules_match_the_migrations(data_dir):
+    # The comparison above does not look at these.
+    create_app(data_dir)
+    from_models = create_engine("sqlite://")
+    Base.metadata.create_all(from_models)
+    from_migrations = make_engine(data_dir / "refurblog.db")
+    for table in Base.metadata.tables:
+        rules = [
+            sorted((rule["name"], rule["sqltext"]) for rule in inspect(engine).get_check_constraints(table))
+            for engine in (from_models, from_migrations)
+        ]
+        assert rules[0] == rules[1]
 
 
 def test_links_between_tables_are_enforced(old):
