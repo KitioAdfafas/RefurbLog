@@ -1,5 +1,6 @@
 import re
 
+from conftest import first_start
 from flask_wtf.csrf import CSRFError
 
 from refurblog import create_app
@@ -36,6 +37,7 @@ def test_unknown_address(client):
 
 def test_crash_shows_no_technical_details(app, client):
     app.add_url_rule("/crash", "crash", lambda: 1 / 0)
+    first_start(client)
     page = client.get("/crash")
     assert page.status_code == 500 and "Something went wrong." in page.text
     assert "ZeroDivisionError" not in page.text
@@ -46,6 +48,7 @@ def test_form_that_is_no_longer_valid(app, client):
         raise CSRFError("The CSRF token is missing.")
 
     app.add_url_rule("/refused", "refused", refuse)
+    first_start(client)
     page = client.get("/refused")
     assert page.status_code == 400 and "This form is no longer valid." in page.text
     assert "Go back, reload the page and try again." in page.text

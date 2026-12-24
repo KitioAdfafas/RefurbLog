@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}Set up{% endblock %}
+{% block content %}
+<h1>Set up RefurbLog</h1>
+<form class="card form" method="post" action="{{ url_for('login.start') }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+  <div class="field">
+    <label for="password">Password</label>
+    <input type="password" id="password" name="password" autocomplete="new-password" required minlength="8"
+      aria-describedby="password-hint{{ ' password-error' if errors.password }}"
+      {%- if errors.password %} aria-invalid="true"{% endif %}>
+    <p class="hint" id="password-hint">At least 8 characters</p>
+    {% if errors.password %}
+    <p class="error" id="password-error">{{ errors.password }}</p>
+    {% endif %}
+  </div>
+
+  <div class="field">
+    <label for="again">Password again</label>
+    <input type="password" id="again" name="again" autocomplete="new-password" required
+      {%- if errors.again %} aria-describedby="again-error" aria-invalid="true"{% endif %}>
+    {% if errors.again %}
+    <p class="error" id="again-error">{{ errors.again }}</p>
+    {% endif %}
+  </div>
+
+  <fieldset class="field" aria-describedby="currency-hint{{ ' currency-error' if errors.currency }}">
+    <legend>Home currency</legend>
+    <div class="choices">
+      {% for code in currencies %}
+      <label><input type="radio" name="currency" value="{{ code }}" required{{ " checked" if code == currency }}>{{ code }}</label>
+      {% endfor %}
+    </div>
+    <p class="hint" id="currency-hint">Totals are shown in this currency. It cannot change once the first price is saved.</p>
+    {% if errors.currency %}
+    <p class="error" id="currency-error">{{ errors.currency }}</p>
+    {% endif %}
+  </fieldset>
+
+  <button class="button">Start using RefurbLog</button>
+</form>
+{% endblock %}
