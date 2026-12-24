@@ -1,0 +1,324 @@
+import shutil
+import sqlite3
+import stat
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
+from datetime import datetime, timedelta
+
+import pytest
+from alembic.autogenerate import compare_metadata
+from alembic.migration import MigrationContext
+from sqlalchemy.exc import IntegrityError
+
+from refurblog import create_app
+from refurblog.database import get_db, get_settings, make_engine
+from refurblog.models import Base, Settings
+from refurblog.problems import StartProblem
+from refurblog.updates import MIGRATIONS, copy_database, update_database
+
+MIGRATION = """
+import sqlalchemy as sa
+from alembic import op
+
+revision = "{revision}"
+down_revision = {down_revision!r}
+
+
+def upgrade():
+{body}
+"""
+
+FIRST_TABLES = """
+    op.create_table("lots", sa.Column("id", sa.Integer, primary_key=True), sa.Column("name", sa.String))
+    op.create_table(
+        "devices",
+        sa.Column("id", sa.Integer, primary_key=True),
+        sa.Column("name", sa.String),
+        sa.Column("lot_id", sa.Integer, sa.ForeignKey("lots.id", ondelete="CASCADE")),
+    )
+"""
+
+REBUILD_LOTS_TABLE = """
+    with op.batch_alter_table("lots", recreate="always") as lots:
+        lots.add_column(sa.Column("seller", sa.String))
+"""
+
+ADD_COLUMN_DELETE_DEVICES_THEN_CRASH = """
+    op.add_column("devices", sa.Column("color", sa.String))
+    op.execute("DELETE FROM devices")
+    raise RuntimeError("something broke halfway")
+"""
+
+SLOW_UPDATE = """
+    import time
+    time.sleep(0.3)
+    op.add_column("devices", sa.Column("color", sa.String))
+"""
+
+DELETE_ONLY_THE_LOT = """
+    op.execute("DELETE FROM lots")
+"""
+
+
+class OldDatabase:
+    """A made-up database at version 0001, with one lot and the devices A and B."""
+
+    def __init__(self, folder):
+        self.db_file = folder / "refurblog.db"
+        self.backup_dir = folder / "backups"
+        self.migrations = folder / "migrations"
+        (self.migrations / "versions").mkdir(parents=True)
+        shutil.copy(MIGRATIONS / "env.py", self.migrations)
+        self._write("0001", None, FIRST_TABLES)
+        update_database(self.db_file, self.backup_dir, self.migrations)
+        run(self.db_file, "INSERT INTO lots (id, name) VALUES (1, 'Lot')")
+        run(self.db_file, "INSERT INTO devices (name, lot_id) VALUES ('A', 1), ('B', 1)")
+
+    def add_update(self, body):
+        self._write("0002", "0001", body)
+
+    def _write(self, revision, down_revision, body):
+        text = MIGRATION.format(revision=revision, down_revision=down_revision, body=body)
+        (self.migrations / f"versions/{revision}.py").write_text(text)
+
+
+@pytest.fixture
+def old(tmp_path):
+    return OldDatabase(tmp_path)
+
+
+def run(db_file, command):
+    with closing(sqlite3.connect(db_file)) as connection, connection:
+        return connection.execute(command).fetchall()
+
+
+def version(db_file):
+    [(number,)] = run(db_file, "SELECT version_num FROM alembic_version")
+    return number
+
+
+def set_version(db_file, number):
+    run(db_file, f"UPDATE alembic_version SET version_num = '{number}'")
+
+
+def devices(db_file):
+    return [name for (name,) in run(db_file, "SELECT name FROM devices ORDER BY name")]
+
+
+def device_columns(db_file):
+    return [column[1] for column in run(db_file, "PRAGMA table_info(devices)")]
+
+
+def test_first_start_makes_the_database_without_a_backup(data_dir):
+    create_app(data_dir)
+    assert (data_dir / "refurblog.db").exists()
+    assert not list(data_dir.glob("backups/*"))
+
+
+def test_second_start_changes_nothing(data_dir):
+    create_app(data_dir)
+    before = (data_dir / "refurblog.db").read_bytes()
+    create_app(data_dir)
+    assert (data_dir / "refurblog.db").read_bytes() == before
+    assert not list(data_dir.glob("backups/*"))
+
+
+def test_update_backs_up_first_and_keeps_every_row(old):
+    old.add_update(REBUILD_LOTS_TABLE)
+    update_database(old.db_file, old.backup_dir, old.migrations)
+    [copy] = old.backup_dir.glob("before-update-*.db")
+    assert (version(old.db_file), devices(old.db_file)) == ("0002", ["A", "B"])
+    assert (version(copy), devices(copy)) == ("0001", ["A", "B"])
+
+
+@pytest.mark.parametrize("body", [ADD_COLUMN_DELETE_DEVICES_THEN_CRASH, DELETE_ONLY_THE_LOT])
+def test_broken_update_changes_nothing(old, body):
+    old.add_update(body)
+    columns = device_columns(old.db_file)
+    with pytest.raises(StartProblem) as stopped:
+        update_database(old.db_file, old.backup_dir, old.migrations)
+    assert (version(old.db_file), devices(old.db_file)) == ("0001", ["A", "B"])
+    assert device_columns(old.db_file) == columns
+    [copy] = old.backup_dir.glob("before-update-*.db")
+    assert copy.name in " ".join(stopped.value.steps)
+
+
+def test_no_backup_means_no_update(old):
+    old.add_update(REBUILD_LOTS_TABLE)
+    old.backup_dir.write_text("a file is in the way")
+    with pytest.raises(StartProblem, match="did not start the update"):
+        update_database(old.db_file, old.backup_dir, old.migrations)
+    assert version(old.db_file) == "0001"
+
+
+# SQLite notices a fully lost page by itself. Half a page is only found by checking the copy.
+@pytest.mark.parametrize("lost", ["whole page", "half a page"])
+def test_damaged_backup_is_removed_and_stops_the_update(old, lost):
+    old.add_update(REBUILD_LOTS_TABLE)
+    [(page_size,)] = run(old.db_file, "PRAGMA page_size")
+    [(page,)] = run(old.db_file, "SELECT rootpage FROM sqlite_master WHERE name = 'devices'")
+    size = page_size if lost == "whole page" else page_size // 2
+    with old.db_file.open("r+b") as file:
+        file.seek(page * page_size - size)
+        file.write(bytes(size))
+    before = old.db_file.read_bytes()
+    with pytest.raises(StartProblem, match="did not start the update") as stopped:
+        update_database(old.db_file, old.backup_dir, old.migrations)
+    assert "The database itself may be damaged" in stopped.value.steps[0]
+    assert old.db_file.read_bytes() == before
+    assert not list(old.backup_dir.iterdir())
+
+
+def test_new_backup_never_replaces_an_older_one(old):
+    old.add_update(REBUILD_LOTS_TABLE)
+    old.backup_dir.mkdir()
+    # The same name can come up twice, for example when a server's clock was set back.
+    soon = [datetime.now() + timedelta(seconds=n) for n in range(10)]
+    older = [old.backup_dir / f"before-update-{time:%Y%m%d-%H%M%S}.db" for time in soon]
+    for file in older:
+        file.write_text("an older backup")
+    update_database(old.db_file, old.backup_dir, old.migrations)
+    assert all(file.read_text() == "an older backup" for file in older)
+    [copy] = set(old.backup_dir.glob("before-update-*.db")) - set(older)
+    assert devices(copy) == ["A", "B"]
+
+
+def test_two_starts_at_once_update_only_once(old):
+    old.add_update(SLOW_UPDATE)
+    with ThreadPoolExecutor() as pool:
+        starts = [pool.submit(update_database, old.db_file, old.backup_dir, old.migrations) for _ in range(2)]
+    assert [start.exception() for start in starts] == [None, None]
+    [copy] = old.backup_dir.iterdir()
+    assert (version(copy), version(old.db_file)) == ("0001", "0002")
+
+
+def test_update_blocked_by_another_program_says_so(old):
+    old.add_update(REBUILD_LOTS_TABLE)
+    with closing(sqlite3.connect(old.db_file)) as other:
+        other.execute("BEGIN IMMEDIATE")
+        with pytest.raises(StartProblem, match="could not update") as stopped:
+            update_database(old.db_file, old.backup_dir, old.migrations)
+    assert "no other program uses the database" in stopped.value.steps[0]
+    assert (version(old.db_file), devices(old.db_file)) == ("0001", ["A", "B"])
+
+
+def test_leftovers_of_an_interrupted_backup_are_removed(old):
+    old.add_update(REBUILD_LOTS_TABLE)
+    old.backup_dir.mkdir()
+    for name in ("before-update-20260101-120000.db.partial", "before-update-20260101-120000.db.partial-journal"):
+        (old.backup_dir / name).write_text("half a copy")
+    (old.backup_dir / "my own copy.partial").write_text("not made by RefurbLog")
+    update_database(old.db_file, old.backup_dir, old.migrations)
+    [copy] = old.backup_dir.glob("before-update-*")
+    assert version(copy) == "0001"
+    assert (old.backup_dir / "my own copy.partial").exists()
+
+
+def test_copying_a_locked_database_does_not_wait_forever(old, monkeypatch):
+    monkeypatch.setattr("refurblog.updates.LOCK_WAIT", 0.1)
+    with closing(sqlite3.connect(old.db_file)) as other:
+        other.execute("BEGIN EXCLUSIVE")
+        with pytest.raises(sqlite3.OperationalError, match="locked"):
+            copy_database(old.db_file, old.db_file.with_name("copy.db"))
+    assert not list(old.db_file.parent.glob("copy.db*"))
+
+
+def test_failed_copy_leaves_nothing_behind(tmp_path):
+    # SQLite can leave its journal behind when the disk is full.
+    (tmp_path / "copy.db.partial-journal").write_text("left behind")
+    with pytest.raises(sqlite3.OperationalError):
+        copy_database(tmp_path / "missing.db", tmp_path / "copy.db")
+    assert not list(tmp_path.iterdir())
+
+
+def test_database_from_a_newer_version_is_left_alone(data_dir):
+    create_app(data_dir)
+    set_version(data_dir / "refurblog.db", "9999")
+    before = (data_dir / "refurblog.db").read_bytes()
+    page = create_app(data_dir).test_client().get("/")
+    assert page.status_code == 503 and "newer version of RefurbLog" in page.text
+    assert (data_dir / "refurblog.db").read_bytes() == before
+    # Copying a backup over the newer database would destroy the only copy of the newer data.
+    assert f"Move {data_dir / 'refurblog.db'} to another folder" in page.text
+    assert "refurblog.db-journal" in page.text
+
+
+def test_damaged_database_is_explained(data_dir):
+    (data_dir / "refurblog.db").write_bytes(b"not a database" * 100)
+    page = create_app(data_dir).test_client().get("/")
+    assert page.status_code == 503 and "database file is damaged" in page.text
+    assert f"There is no backup in {data_dir / 'backups'}" in page.text
+
+
+def test_damaged_database_with_a_backup_points_to_it(data_dir):
+    (data_dir / "refurblog.db").write_bytes(b"not a database" * 100)
+    (data_dir / "backups").mkdir()
+    (data_dir / "backups/before-update-20260101-120000.db").touch()
+    page = create_app(data_dir).test_client().get("/")
+    assert "newest backup" in page.text and "There is no backup" not in page.text
+
+
+def test_database_that_cannot_be_opened_is_not_called_damaged(data_dir):
+    (data_dir / "refurblog.db").mkdir()
+    page = create_app(data_dir).test_client().get("/")
+    assert page.status_code == 503
+    assert "RefurbLog cannot open its database" in page.text and "damaged" not in page.text
+
+
+def test_read_only_database_is_explained(data_dir):
+    create_app(data_dir)
+    (data_dir / "refurblog.db").chmod(0o400)
+    page = create_app(data_dir).test_client().get("/")
+    assert page.status_code == 503 and "RefurbLog cannot open its database" in page.text
+
+
+def test_empty_database_file_counts_as_a_first_start(data_dir):
+    (data_dir / "refurblog.db").touch()
+    create_app(data_dir)
+    assert version(data_dir / "refurblog.db") == "0001"
+
+
+def test_database_and_backups_are_private(old):
+    old.add_update(REBUILD_LOTS_TABLE)
+    update_database(old.db_file, old.backup_dir, old.migrations)
+    [copy] = old.backup_dir.iterdir()
+    assert [stat.S_IMODE(file.stat().st_mode) for file in (old.db_file, copy)] == [0o600, 0o600]
+
+
+def test_data_folder_name_can_have_special_characters(tmp_path):
+    folder = tmp_path / "100% my #1 data?"
+    create_app(folder)
+    assert version(folder / "refurblog.db") == "0001"
+    copy_database(folder / "refurblog.db", folder / "copy.db")
+    assert version(folder / "copy.db") == "0001"
+
+
+def test_tables_match_the_migrations(data_dir):
+    create_app(data_dir)
+    with make_engine(data_dir / "refurblog.db").connect() as connection:
+        assert compare_metadata(MigrationContext.configure(connection), Base.metadata) == []
+
+
+def test_links_between_tables_are_enforced(old):
+    with make_engine(old.db_file).connect() as connection, pytest.raises(IntegrityError):
+        connection.exec_driver_sql("INSERT INTO devices (name, lot_id) VALUES ('C', 99)")
+
+
+def test_settings_has_only_one_row(app):
+    with app.app_context():
+        assert get_settings() is None
+        get_db().add(Settings(password_hash="hash", login_key="key", home_currency="MKD"))
+        get_db().commit()
+    with app.app_context():
+        assert (get_settings().id, get_settings().home_currency) == (1, "MKD")
+        get_db().add(Settings(id=2, password_hash="hash", login_key="key", home_currency="EUR"))
+        with pytest.raises(IntegrityError):
+            get_db().commit()
+
+
+def test_each_request_has_its_own_session(app):
+    with app.app_context():
+        first = get_db()
+        assert get_db() is first
+    with app.app_context():
+        assert get_db() is not first

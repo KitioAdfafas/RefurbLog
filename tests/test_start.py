@@ -1,8 +1,11 @@
 import stat
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 
 import pytest
 
 from refurblog import create_app
+from refurblog.storage import load_secret_key
 
 
 def test_makes_a_private_data_folder(tmp_path):
@@ -27,6 +30,18 @@ def test_blank_setting_means_the_normal_folder(tmp_path, monkeypatch):
 
 def test_secret_key_stays_the_same(data_dir):
     assert create_app(data_dir).secret_key == create_app(data_dir).secret_key
+
+
+def test_first_starts_at_the_same_moment_share_one_secret_key(data_dir):
+    everyone_is_ready = Barrier(8)
+
+    def start(_number):
+        everyone_is_ready.wait()
+        return load_secret_key(data_dir)
+
+    with ThreadPoolExecutor(8) as pool:
+        keys = set(pool.map(start, range(8)))
+    assert keys == {(data_dir / "secret_key").read_text()}
 
 
 def test_empty_secret_key_is_replaced(data_dir):

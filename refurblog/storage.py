@@ -1,9 +1,12 @@
 """The data folder and the secret key inside it."""
 
+import fcntl
 import os
 import re
 import secrets
 import tempfile
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 from refurblog.problems import StartProblem
@@ -26,16 +29,28 @@ def load_secret_key(data_dir: Path) -> str:
     """Read the key that signs logins. A missing or damaged key is replaced."""
     key_file = data_dir / "secret_key"
     try:
-        try:
-            key = key_file.read_text(encoding="ascii").strip()
-        except (FileNotFoundError, UnicodeDecodeError):
-            key = ""
-        if not re.fullmatch("[0-9a-f]{64}", key):
-            key = secrets.token_hex(32)
-            _write_private(key_file, key)
+        with folder_lock(data_dir):
+            try:
+                key = key_file.read_text(encoding="ascii").strip()
+            except (FileNotFoundError, UnicodeDecodeError):
+                key = ""
+            if not re.fullmatch("[0-9a-f]{64}", key):
+                key = secrets.token_hex(32)
+                _write_private(key_file, key)
     except OSError as error:
         raise _no_access(data_dir) from error
     return key
+
+
+@contextmanager
+def folder_lock(folder: Path) -> Iterator[None]:
+    """Let one start of RefurbLog work in this folder at a time. Others wait here."""
+    handle = os.open(folder, os.O_RDONLY)
+    try:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(handle)  # This also ends the lock.
 
 
 def _write_private(target: Path, text: str) -> None:

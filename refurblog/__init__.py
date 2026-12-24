@@ -5,8 +5,10 @@ from pathlib import Path
 
 from flask import Flask
 
+from refurblog.database import init_database
 from refurblog.problems import StartProblem, stopped_app
 from refurblog.storage import load_secret_key, open_data_dir
+from refurblog.updates import update_database
 
 DEFAULT_DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 
@@ -16,6 +18,8 @@ def create_app(data_dir: Path | None = None) -> Flask:
     try:
         data_dir = open_data_dir(data_dir or _chosen_data_dir())
         secret_key = load_secret_key(data_dir)
+        db_file = data_dir / "refurblog.db"
+        update_database(db_file, data_dir / "backups")
     except StartProblem as problem:
         app = stopped_app(problem)
         app.logger.error("%s", " ".join([problem.message, *problem.steps]), exc_info=problem)
@@ -25,6 +29,7 @@ def create_app(data_dir: Path | None = None) -> Flask:
     app.secret_key = secret_key
     # Cookies are shared by all apps on one server, so the name has to be our own.
     app.config["SESSION_COOKIE_NAME"] = "refurblog_session"
+    init_database(app, db_file)
     return app
 
 
