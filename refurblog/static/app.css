@@ -26,6 +26,7 @@
   --amber: #F2B233;
   --amber-light: #F8D58F;
   --border: #A9B8C4;
+  --line: #DCE4EA;
 }
 
 *, *::before, *::after {
@@ -75,8 +76,31 @@ header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 8px;
   padding: 10px 0;
+}
+
+.log-out {
+  margin-left: auto;
+}
+
+.add .narrow {
+  display: none;
+}
+
+@media (max-width: 899px) {
+  .button.add {
+    width: 44px;
+    padding: 0;
+  }
+
+  .add .wide {
+    display: none;
+  }
+
+  .add .narrow {
+    display: block;
+  }
 }
 
 main {
@@ -142,8 +166,9 @@ fieldset.field {
   padding: 0;
 }
 
-.field input[type="password"] {
+.field input:not([type="radio"]), .field select, .field textarea {
   width: 100%;
+  min-width: 0;
   min-height: 44px;
   padding: 0 14px;
   border: 1px solid var(--border);
@@ -153,10 +178,25 @@ fieldset.field {
   font: inherit;
 }
 
+.field textarea {
+  padding: 10px 14px;
+  resize: vertical;
+}
+
+/* Without a number there is no date yet, and phones and tablets have no drive type. */
+form:has([name="status"] option:is([value="bought"], [value="on_the_way"]):checked) .got-on,
+form:has([name="type"]:is([value="phone"], [value="tablet"]):checked) .laptop-only {
+  display: none;
+}
+
 .choices {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 8px;
+}
+
+.choices.three {
+  grid-template-columns: repeat(auto-fit, minmax(94px, 1fr));
 }
 
 .choices label {
@@ -171,6 +211,11 @@ fieldset.field {
   cursor: pointer;
 }
 
+.choices.three label {
+  gap: 6px;
+  padding: 0 8px;
+}
+
 .choices label:has(:checked) {
   border-color: var(--blue);
   box-shadow: inset 0 0 0 1px var(--blue);
@@ -181,6 +226,41 @@ fieldset.field {
   height: 20px;
   margin: 0;
   accent-color: var(--blue);
+}
+
+summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  border-radius: 8px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* An arrow that points down when the part is open. */
+summary::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  margin: 0 4px;
+  border: solid var(--blue);
+  border-width: 2px 2px 0 0;
+  transform: rotate(45deg);
+}
+
+[open] > summary::before {
+  transform: rotate(135deg);
+}
+
+summary::-webkit-details-marker {
+  display: none;
+}
+
+.fields {
+  display: grid;
+  gap: 20px;
+  padding-top: 12px;
 }
 
 .hint {
@@ -197,6 +277,9 @@ fieldset.field {
 }
 
 .button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
   min-height: 44px;
   padding: 0 20px;
   border: 0;
@@ -205,10 +288,45 @@ fieldset.field {
   color: var(--card);
   font: inherit;
   font-weight: 600;
+  text-decoration: none;
   cursor: pointer;
 }
 
 .button.quiet {
   background: var(--card);
   color: var(--text);
+}
+
+.device {
+  gap: 20px;
+  max-width: 720px;
+}
+
+.number {
+  font-size: 36px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.2;
+}
+
+dl {
+  display: grid;
+  grid-template-columns: fit-content(40%) minmax(0, 1fr);
+  margin: 0;
+}
+
+dt, dd {
+  margin: 0;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+
+dt {
+  padding-right: 16px;
+  color: var(--quiet);
+}
+
+/* Keeps the line breaks of the note. */
+dd {
+  white-space: pre-line;
 }

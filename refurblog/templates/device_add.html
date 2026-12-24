@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}Add device{% endblock %}
+{% block content %}
+<h1>Add device</h1>
+{% if errors %}
+<p class="notice">Not saved yet. Check the messages below.</p>
+{% endif %}
+<form class="card form" method="post" action="{{ url_for('devices.add') }}" novalidate>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="once" value="{{ once }}">
+  {% include "_device_fields.html" %}
+</form>
+{% endblock %}

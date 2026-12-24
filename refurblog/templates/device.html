@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}{{ device | device_name }}{% endblock %}
+{% macro detail(label, text) %}
+    <dt>{{ label }}</dt>
+    <dd>{{ text or "Not noted" }}</dd>
+{% endmacro %}
+{% block content %}
+<section class="card device">
+  <div>
+    {% if device.number %}
+    <p class="number">{{ device.number }}</p>
+    {% endif %}
+    <h1>{{ device | device_name }}</h1>
+    <p>{{ STATUSES[device.status] }}</p>
+    {% if not device.number %}
+    <p class="hint">Gets its number when it arrives.</p>
+    {% endif %}
+  </div>
+  <dl>
+    {{ detail("Type", TYPES[device.type]) }}
+    {{ detail("Date you got it", device.got_on | day_text if device.got_on) }}
+    {{ detail("Brand", device.brand) }}
+    {{ detail("Model", device.model) }}
+    {{ detail("Serial number or IMEI", device.serial) }}
+    {{ detail("CPU", device.cpu) }}
+    {{ detail("RAM", device.ram_gb | size_text if device.ram_gb) }}
+    {{ detail("Drive" if device.type == "laptop" else "Storage", device | drive_text) }}
+    {{ detail("Condition", CONDITIONS[device.condition]) }}
+    {{ detail("Cosmetic grade", device.grade ~ " - " ~ GRADES[device.grade] if device.grade) }}
+    {{ detail("Charger", {true: "Yes", false: "No"}[device.charger]) }}
+    {{ detail("Battery health", device.battery_health ~ "%" if device.battery_health is not none) }}
+    {{ detail("Note", device.note) }}
+  </dl>
+</section>
+{% endblock %}

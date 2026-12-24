@@ -1,15 +1,23 @@
+import html
 import re
 
 import pytest
+from sqlalchemy import func, select
 
 from refurblog import create_app
+from refurblog.database import get_db
+from refurblog.models import Device
 
 PASSWORD = "a long password"
 
 
 def read_token(page):
     """The hidden value that proves a form came from RefurbLog."""
-    return re.search(r'name="csrf_token" value="([^"]+)"', page.text)[1]
+    return read_hidden(page, "csrf_token")
+
+
+def read_hidden(page, name):
+    return html.unescape(re.search(rf'name="{name}" value="([^"]+)"', page.text)[1])
 
 
 def submit(client, address, to=None, **fields):
@@ -20,6 +28,25 @@ def submit(client, address, to=None, **fields):
 
 def first_start(client, password=PASSWORD, currency="EUR"):
     return submit(client, "/start", password=password, again=password, currency=currency)
+
+
+def add_device(client, **fields):
+    """Fill in the Add page and save. Returns the answer."""
+    page = client.get("/devices/add")
+    form = {
+        "csrf_token": read_token(page),
+        "once": read_hidden(page, "once"),
+        "type": "laptop",
+        "model": 'Dell 14"',
+        "status": "arrived",
+        "got_on": "2026-12-24",
+    }
+    return client.post("/devices/add", data=form | fields)
+
+
+def count_devices(app):
+    with app.app_context():
+        return get_db().scalar(select(func.count()).select_from(Device))
 
 
 @pytest.fixture
