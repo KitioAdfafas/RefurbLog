@@ -27,6 +27,7 @@
   --amber-light: #F8D58F;
   --border: #A9B8C4;
   --line: #DCE4EA;
+  --dark-blue: #123F6C;
 }
 
 *, *::before, *::after {
@@ -329,4 +330,286 @@ dt {
 /* Keeps the line breaks of the note. */
 dd {
   white-space: pre-line;
+}
+
+/* The colored square of a status. */
+.status {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.square {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  border: 2px solid var(--edge);
+  border-radius: 3px;
+  background: var(--fill);
+}
+
+.status-bought, .status-on_the_way, .status-arrived {
+  --fill: var(--dark-blue);
+  --edge: var(--dark-blue);
+}
+
+.status-testing {
+  --fill: #A8CDEE;
+  --edge: #7DB4E3;
+}
+
+.status-waiting {
+  --fill: var(--amber);
+  --edge: var(--amber);
+}
+
+.status-ready, .status-listed, .status-reserved {
+  --fill: var(--card);
+  --edge: var(--blue);
+}
+
+.status-kept {
+  --fill: #D5DDE4;
+  --edge: var(--quiet);
+}
+
+/* The drawing of a device and its charger. */
+.drawing {
+  padding: 8px 20px;
+  border-radius: 8px;
+  background-color: #CFE0EF;
+  background-size: 28px 28px;
+  background-image: linear-gradient(rgb(31 92 153 / 9%) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(31 92 153 / 9%) 1px, transparent 1px);
+}
+
+.drawing svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 236px;
+}
+
+.drawing text {
+  fill: var(--text);
+  font-size: 17px;
+  font-weight: 600;
+  text-anchor: middle;
+}
+
+.drawing .battery {
+  fill: var(--blue);
+  font-size: 36px;
+  font-weight: 700;
+}
+
+.drawing .battery-text {
+  font-size: 16px;
+  font-weight: 500;
+}
+
+/* The list on the home page. A picked device opens below its row, or beside the list on a PC. */
+.devices {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: grid;
+  align-items: center;
+  min-height: 62px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--card);
+  text-decoration: none;
+}
+
+.row:focus-visible {
+  outline-offset: -3px;
+}
+
+.row .square {
+  grid-area: square;
+}
+
+.row strong {
+  grid-area: name;
+  font-weight: 600;
+}
+
+.row .specs, .row .state, .row .small-number {
+  color: var(--quiet);
+  font-size: 14px;
+}
+
+.row .specs {
+  grid-area: specs;
+}
+
+.row .state {
+  grid-area: state;
+}
+
+.row .small-number {
+  grid-area: number;
+  text-align: right;
+}
+
+.picked {
+  background: var(--blue);
+  color: var(--card);
+  --quiet: #DCEAF6;
+}
+
+.picked .square {
+  border-color: var(--card);
+}
+
+.panel {
+  min-width: 0;
+  padding: 10px;
+  background: var(--card);
+}
+
+.panel-text {
+  display: grid;
+  gap: 12px;
+  padding: 14px 6px 6px;
+}
+
+@media (hover: hover) {
+  .row:not(.picked):hover {
+    background: #F0F5F9;
+  }
+}
+
+@media (max-width: 899px) {
+  .devices {
+    border-radius: 14px;
+    overflow: hidden;
+  }
+
+  .row {
+    grid-template: "square name number" "square state state" / 13px minmax(0, 1fr) auto;
+    column-gap: 12px;
+    scroll-margin-top: 12px;
+  }
+
+  /* Nothing is open until a device is picked. */
+  .unasked .panel {
+    display: none;
+  }
+
+  .unasked .picked {
+    background: var(--card);
+    color: inherit;
+    --quiet: #51606E;
+  }
+
+  .unasked .picked .square {
+    border-color: var(--edge);
+  }
+
+  /* The row above the panel already says these. */
+  .panel-title, .row .specs {
+    display: none;
+  }
+
+  /* The drawing is small here, so its text is bigger. */
+  .drawing {
+    padding: 6px 8px;
+  }
+
+  .drawing text {
+    font-size: 26px;
+  }
+
+  .drawing .battery {
+    font-size: 42px;
+  }
+
+  /* "100%" has to fit on the narrow screen of a phone. */
+  .drawing .phone .battery {
+    font-size: 34px;
+  }
+
+  .drawing .battery-text {
+    font-size: 25px;
+  }
+}
+
+@media (min-width: 900px) {
+  .devices {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
+    column-gap: 16px;
+    align-items: start;
+  }
+
+  .devices li {
+    display: contents;
+  }
+
+  .row {
+    grid-column: 1;
+    grid-template: "name square state number" "specs square state number" / minmax(0, 1fr) 13px 128px 92px;
+    align-self: stretch;
+    column-gap: 9px;
+    padding: 8px 22px;
+    scroll-margin-top: 40vh;
+  }
+
+  .row .state {
+    color: inherit;
+    font-size: 15px;
+  }
+
+  .devices li:first-child .row {
+    border-radius: 14px 14px 0 0;
+  }
+
+  .devices li:last-child .row {
+    border-bottom: 0;
+    border-radius: 0 0 14px 14px;
+  }
+
+  .devices li:only-child .row {
+    border-radius: 14px;
+  }
+
+  /* It spans many rows, so its height is spread out and does not stretch the list. */
+  .panel {
+    grid-column: 2;
+    grid-row: 1 / span 1000;
+    position: sticky;
+    top: 16px;
+    border-radius: 14px;
+  }
+
+  .panel-text {
+    padding: 18px 14px 14px;
+  }
+
+  .panel-title {
+    display: grid;
+    gap: 2px;
+  }
+
+  .panel-title h2 {
+    font-size: 26px;
+  }
+
+  .panel .button {
+    justify-self: start;
+  }
+}
+
+/* Half a screen, or a tablet held sideways. One line would leave no room for the name. */
+@media (min-width: 900px) and (max-width: 1199px) {
+  .row {
+    grid-template: "square name number" "square specs specs" "square state state" / 13px minmax(0, 1fr) auto;
+    column-gap: 12px;
+    padding: 8px 16px;
+  }
 }

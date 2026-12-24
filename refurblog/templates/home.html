@@ -2,7 +2,40 @@
 {% block title %}Devices{% endblock %}
 {% block content %}
 <h1>Devices</h1>
-<section class="card">
+{% if devices %}
+<ul class="devices{{ ' unasked' if not picked }}">
+  {% for device in devices %}
+  {% set open = device is sameas (picked or devices[0]) %}
+  <li>
+    <a class="row{{ ' picked' if open }}" id="device-{{ device.id }}" href="{{ url_for('pages.home', device=device.id, _anchor='device-' ~ device.id) }}"
+      {%- if device is sameas picked %} aria-current="true"{% endif %}>
+      <strong>{{ device | device_name }}</strong>
+      <span class="specs">{{ device | specs_line }}</span>
+      <i class="square status-{{ device.status }}"></i>
+      <span class="state">{{ STATUSES[device.status] }}</span>
+      <span class="small-number">{{ device.number or "" }}</span>
+    </a>
+    {% if open %}
+    <section class="panel" aria-label="Selected device">
+      {% include "_device_drawing.html" %}
+      <div class="panel-text">
+        <div class="panel-title">
+          <h2>{{ device | device_name }}</h2>
+          <p class="status"><i class="square status-{{ device.status }}"></i>{{ STATUSES[device.status] }}</p>
+          <p class="hint">{{ device.number or "Gets its number when it arrives." }}</p>
+        </div>
+        <p>{{ device | specs_line }}</p>
+        <a class="button" href="{{ url_for('devices.show', device_id=device.id) }}">Open device</a>
+      </div>
+    </section>
+    {% endif %}
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<section class="card form">
   <p>No devices yet.</p>
+  <a class="button" href="{{ url_for('devices.add') }}">Add device</a>
 </section>
+{% endif %}
 {% endblock %}

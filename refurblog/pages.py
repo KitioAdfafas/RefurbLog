@@ -1,8 +1,12 @@
 """The home page, the error pages and the security headers."""
 
-from flask import Blueprint, Flask, Response, render_template
+from flask import Blueprint, Flask, Response, render_template, request
 from flask_wtf.csrf import CSRFError
+from sqlalchemy import select
 from werkzeug.exceptions import HTTPException, InternalServerError, NotFound
+
+from refurblog.database import get_db
+from refurblog.models import Device
 
 pages = Blueprint("pages", __name__)
 
@@ -17,7 +21,12 @@ OTHER_PROBLEM = ("That did not work.", "Go back and try again.")
 
 @pages.get("/")
 def home():
-    return render_template("home.html")
+    """All devices, newest first, with one of them open."""
+    devices = get_db().scalars(select(Device).order_by(Device.id.desc())).all()
+    asked = request.args.get("device")
+    # Compared as text, so any nonsense in the address is simply not found.
+    picked = next((device for device in devices if str(device.id) == asked), None)
+    return render_template("home.html", devices=devices, picked=picked)
 
 
 def init_pages(app: Flask) -> None:

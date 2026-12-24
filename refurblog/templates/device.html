@@ -11,11 +11,12 @@
     <p class="number">{{ device.number }}</p>
     {% endif %}
     <h1>{{ device | device_name }}</h1>
-    <p>{{ STATUSES[device.status] }}</p>
+    <p class="status"><i class="square status-{{ device.status }}"></i>{{ STATUSES[device.status] }}</p>
     {% if not device.number %}
     <p class="hint">Gets its number when it arrives.</p>
     {% endif %}
   </div>
+  {% include "_device_drawing.html" %}
   <dl>
     {{ detail("Type", TYPES[device.type]) }}
     {{ detail("Date you got it", device.got_on | day_text if device.got_on) }}
