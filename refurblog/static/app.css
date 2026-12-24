@@ -298,6 +298,39 @@ summary::-webkit-details-marker {
   color: var(--text);
 }
 
+/* White on a white card needs an edge. */
+.card .button.quiet {
+  border: 1px solid var(--border);
+}
+
+/* A number is not split at its dash. */
+.unbroken {
+  white-space: nowrap;
+}
+
+.delete {
+  max-width: 480px;
+}
+
+/* The button is beside the status, also when the date is open below it. */
+.status-box {
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px 8px;
+  max-width: 480px;
+}
+
+.status-box > * {
+  grid-column: 1 / -1;
+}
+
+.status-box > select {
+  grid-area: 2 / 1;
+}
+
+.status-box > .button {
+  grid-area: 2 / 2;
+}
+
 .device {
   gap: 20px;
   max-width: 720px;

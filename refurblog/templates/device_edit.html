@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}Edit {{ device | device_name }}{% endblock %}
+{% block content %}
+<h1>Edit {{ device | device_name }}</h1>
+{% if errors %}
+<p class="notice">Not saved yet. Check the messages below.</p>
+{% endif %}
+<form class="card form" method="post" action="{{ url_for('devices.edit', device_id=device.id) }}" autocomplete="off" novalidate>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  {% include "_device_fields.html" %}
+</form>
+<a class="button quiet delete" href="{{ url_for('devices.delete', device_id=device.id) }}">Delete device</a>
+{% endblock %}

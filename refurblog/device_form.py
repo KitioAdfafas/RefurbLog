@@ -91,6 +91,15 @@ def read_device(form: Mapping[str, str]) -> tuple[dict, dict]:
     return values, typed.errors
 
 
+def read_status(form: Mapping[str, str], has_number: bool) -> tuple[dict, dict]:
+    """The same for the status box, which only asks for the date when a number is due."""
+    typed = _Typed(form)
+    values = {"status": typed.pick("status", STATUSES, "Pick a status.")}
+    if not has_number and values["status"] not in NOT_HERE_YET:
+        values["got_on"] = typed.day("got_on")
+    return values, typed.errors
+
+
 class _Typed:
     """Reads one field after the other and collects the mistakes."""
 

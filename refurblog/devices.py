@@ -1,4 +1,4 @@
-"""The pages to add a device and to look at one."""
+"""The pages to add, show, change and delete a device."""
 
 import hashlib
 import json
@@ -8,8 +8,8 @@ from flask import Blueprint, Flask, Response, abort, redirect, render_template, 
 
 from refurblog import device_text
 from refurblog.database import get_db
-from refurblog.device_form import FOLDED, new_fields, read_device
-from refurblog.device_store import add_device
+from refurblog.device_form import FOLDED, fields_of, new_fields, read_device, read_status
+from refurblog.device_store import add_device, change_device, delete_device
 from refurblog.models import CONDITIONS, DRIVE_TYPES, GRADES, STATUSES, TYPES, Device
 
 devices = Blueprint("devices", __name__, url_prefix="/devices")
@@ -46,26 +46,91 @@ def add():
         return _add_page(new_fields(), {})
     values, errors = read_device(request.form)
     if errors:
-        typed = {name: request.form.get(name, "") for name in new_fields()}
-        return _add_page(typed, errors), 422
+        return _add_page(_typed(), errors), 422
     return redirect(url_for("devices.show", device_id=add_device(get_db(), values, _form_key())))
 
 
 @devices.get(DEVICE)
 def show(device_id: int):
     """Everything about one device."""
-    device = get_db().get(Device, device_id)
-    if device is None:
-        abort(404)
-    return render_template("device.html", device=device)
+    device = _device_or_404(device_id)
+    return _device_page(device, fields_of(device), {})
+
+
+@devices.route(DEVICE + "/edit", methods=["GET", "POST"])
+def edit(device_id: int):
+    """Change everything about a device except its number."""
+    device = _device_or_404(device_id)
+    if request.method != "POST":
+        return _edit_page(device, fields_of(device), {})
+    values, errors = read_device(request.form)
+    if errors:
+        return _edit_page(device, _typed(), errors), 422
+    return _change(device_id, values)
+
+
+@devices.post(DEVICE + "/status")
+def status(device_id: int):
+    """The status box on the device page."""
+    device = _device_or_404(device_id)
+    values, errors = read_status(request.form, has_number=device.number is not None)
+    if errors:
+        # A status that does not exist cannot be shown in the box, so it shows the saved one.
+        typed = _typed() | {"status": values["status"] or device.status}
+        return _device_page(device, typed, errors), 422
+    return _change(device_id, values)
+
+
+@devices.route(DEVICE + "/delete", methods=["GET", "POST"])
+def delete(device_id: int):
+    """Ask first, then delete the device for good."""
+    if request.method != "POST":
+        return render_template("device_delete.html", device=_device_or_404(device_id))
+    # After a double tap the device is already gone, which is what was asked for.
+    delete_device(get_db(), device_id)
+    return redirect(url_for("pages.home"))
 
 
 @devices.after_request
-def forget_add_page(response: Response) -> Response:
-    """The Back button then opens a fresh form, so an identical device can be added next."""
-    if request.endpoint == "devices.add":
+def forget_forms(response: Response) -> Response:
+    """The Back button then opens a fresh form.
+
+    An identical device can be added next, and Edit does not bring back old values.
+    """
+    if request.endpoint in ("devices.add", "devices.edit"):
         response.headers["Cache-Control"] = "no-store"
     return response
+
+
+def _device_or_404(device_id: int) -> Device:
+    return get_db().get(Device, device_id) or abort(404)
+
+
+def _change(device_id: int, values: dict) -> Response:
+    """Save the changes and show the device, unless it was deleted in the meantime."""
+    if not change_device(get_db(), device_id, values):
+        abort(404)
+    return redirect(url_for("devices.show", device_id=device_id))
+
+
+def _typed() -> dict[str, str]:
+    """What was typed in each field, to show it again after a mistake."""
+    return {name: request.form.get(name, "") for name in new_fields()}
+
+
+def _device_page(device: Device, typed: dict, errors: dict) -> str:
+    return render_template("device.html", device=device, typed=typed, errors=errors)
+
+
+def _edit_page(device: Device, typed: dict, errors: dict) -> str:
+    return render_template(
+        "device_edit.html",
+        device=device,
+        typed=typed,
+        errors=errors,
+        unfolded=True,
+        number=device.number,
+    )
 
 
 def _add_page(typed: dict, errors: dict) -> str:

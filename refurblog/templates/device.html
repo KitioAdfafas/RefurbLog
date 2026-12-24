@@ -5,6 +5,9 @@
     <dd>{{ text or "Not noted" }}</dd>
 {% endmacro %}
 {% block content %}
+{% if errors %}
+<p class="notice">Not saved yet. Check the messages below.</p>
+{% endif %}
 <section class="card device">
   <div>
     {% if device.number %}
@@ -16,6 +19,32 @@
     <p class="hint">Gets its number when it arrives.</p>
     {% endif %}
   </div>
+  <form class="field status-box" method="post" action="{{ url_for('devices.status', device_id=device.id) }}" novalidate>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label for="status">Change status</label>
+    <select id="status" name="status"
+      {%- if errors.status %} aria-describedby="status-error" aria-invalid="true"{% endif %}>
+      {% for code, text in STATUSES.items() %}
+      <option value="{{ code }}"{{ " selected" if code == typed.status }}>{{ text }}</option>
+      {% endfor %}
+    </select>
+    {% if errors.status %}
+    <p class="error" id="status-error">{{ errors.status }}</p>
+    {% endif %}
+    {% if not device.number %}
+    <div class="field got-on">
+      <label for="got_on">Date you got it</label>
+      <input type="date" id="got_on" name="got_on" value="{{ typed.got_on }}"
+        aria-describedby="got_on-hint{{ ' got_on-error' if errors.got_on }}"
+        {%- if errors.got_on %} aria-invalid="true"{% endif %}>
+      <p class="hint" id="got_on-hint">Decides the device number, which never changes.</p>
+      {% if errors.got_on %}
+      <p class="error" id="got_on-error">{{ errors.got_on }}</p>
+      {% endif %}
+    </div>
+    {% endif %}
+    <button class="button">Change</button>
+  </form>
   {% include "_device_drawing.html" %}
   <dl>
     {{ detail("Type", TYPES[device.type]) }}
@@ -32,5 +61,6 @@
     {{ detail("Battery health", device.battery_health ~ "%" if device.battery_health is not none) }}
     {{ detail("Note", device.note) }}
   </dl>
+  <a class="button quiet" href="{{ url_for('devices.edit', device_id=device.id) }}">Edit</a>
 </section>
 {% endblock %}
