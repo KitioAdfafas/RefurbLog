@@ -1,0 +1,32 @@
+"""RefurbLog keeps track of devices you buy, repair and sell."""
+
+import os
+from pathlib import Path
+
+from flask import Flask
+
+from refurblog.problems import StartProblem, stopped_app
+from refurblog.storage import load_secret_key, open_data_dir
+
+DEFAULT_DATA_DIR = Path(__file__).resolve().parent.parent / "data"
+
+
+def create_app(data_dir: Path | None = None) -> Flask:
+    """Put the app together. If it cannot start, every page says why."""
+    try:
+        data_dir = open_data_dir(data_dir or _chosen_data_dir())
+        secret_key = load_secret_key(data_dir)
+    except StartProblem as problem:
+        app = stopped_app(problem)
+        app.logger.error("%s", " ".join([problem.message, *problem.steps]), exc_info=problem)
+        return app
+
+    app = Flask(__name__)
+    app.secret_key = secret_key
+    # Cookies are shared by all apps on one server, so the name has to be our own.
+    app.config["SESSION_COOKIE_NAME"] = "refurblog_session"
+    return app
+
+
+def _chosen_data_dir() -> Path:
+    return Path(os.environ.get("REFURBLOG_DATA") or DEFAULT_DATA_DIR)

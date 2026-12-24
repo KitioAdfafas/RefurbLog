@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RefurbLog cannot start</title>
+</head>
+<body>
+  <main>
+    <h1>RefurbLog cannot start</h1>
+    <p>{{ problem.message }}</p>
+    {% if problem.steps %}
+    <h2>What to do</h2>
+    <ol>
+      {% for step in problem.steps %}
+      <li>{{ step }}</li>
+      {% endfor %}
+    </ol>
+    {% endif %}
+  </main>
+</body>
+</html>
