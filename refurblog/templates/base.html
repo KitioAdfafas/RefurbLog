@@ -10,6 +10,12 @@
 <body>
   <header>
     <a class="brand" href="/">RefurbLog</a>
+    {% if g.logged_in %}
+    <form method="post" action="{{ url_for('login.logout') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button class="button quiet">Log out</button>
+    </form>
+    {% endif %}
   </header>
   <main>
     {% block content %}{% endblock %}

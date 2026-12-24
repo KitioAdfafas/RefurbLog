@@ -135,7 +135,7 @@ def test_login_starts_a_fresh_session(app, client):
         session["from_before"] = "someone else's"
     first_start(client)
     with client.session_transaction() as session, app.app_context():
-        assert dict(session) == {"login_key": get_settings().login_key}
+        assert dict(session) == {"login_key": get_settings().login_key, "_permanent": True}
 
 
 def test_login_cookie_stays_with_refurblog(client):

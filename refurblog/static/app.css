@@ -74,6 +74,8 @@ a {
 header {
   display: flex;
   align-items: center;
+  justify-content: space-between;
+  gap: 16px;
   padding: 10px 0;
 }
 
@@ -204,4 +206,9 @@ fieldset.field {
   font: inherit;
   font-weight: 600;
   cursor: pointer;
+}
+
+.button.quiet {
+  background: var(--card);
+  color: var(--text);
 }

@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Log in{% endblock %}
+{% block content %}
+<h1>Log in</h1>
+<form class="card form" method="post" action="{{ url_for('login.login', next=target if target != '/' else none) }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+  <div class="field">
+    <label for="password">Password</label>
+    <input type="password" id="password" name="password" autocomplete="current-password" required
+      {%- if error %} aria-describedby="password-error" aria-invalid="true"{% endif %}>
+    {% if error %}
+    <p class="error" id="password-error">{{ error }}</p>
+    {% endif %}
+  </div>
+
+  <button class="button">Log in</button>
+</form>
+{% endblock %}
