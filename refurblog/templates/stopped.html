@@ -1,22 +1,16 @@
-<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>RefurbLog cannot start</title>
-</head>
-<body>
-  <main>
-    <h1>RefurbLog cannot start</h1>
-    <p>{{ problem.message }}</p>
-    {% if problem.steps %}
-    <h2>What to do</h2>
-    <ol>
-      {% for step in problem.steps %}
-      <li>{{ step }}</li>
-      {% endfor %}
-    </ol>
-    {% endif %}
-  </main>
-</body>
-</html>
+{% extends "base.html" %}
+{% block title %}Cannot start{% endblock %}
+{% block content %}
+<h1>RefurbLog cannot start</h1>
+<p class="notice">{{ problem.message }}</p>
+{% if problem.steps %}
+<section class="card">
+  <h2>What to do</h2>
+  <ol>
+    {% for step in problem.steps %}
+    <li>{{ step }}</li>
+    {% endfor %}
+  </ol>
+</section>
+{% endif %}
+{% endblock %}

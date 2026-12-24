@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}{{ title.rstrip(".") }}{% endblock %}
+{% block content %}
+<section class="card">
+  <h1>{{ title }}</h1>
+  {% if text %}
+  <p>{{ text }}</p>
+  {% endif %}
+</section>
+{% endblock %}

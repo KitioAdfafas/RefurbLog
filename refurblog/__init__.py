@@ -6,6 +6,7 @@ from pathlib import Path
 from flask import Flask
 
 from refurblog.database import init_database
+from refurblog.pages import init_pages
 from refurblog.problems import StartProblem, stopped_app
 from refurblog.storage import load_secret_key, open_data_dir
 from refurblog.updates import update_database
@@ -30,6 +31,7 @@ def create_app(data_dir: Path | None = None) -> Flask:
     # Cookies are shared by all apps on one server, so the name has to be our own.
     app.config["SESSION_COOKIE_NAME"] = "refurblog_session"
     init_database(app, db_file)
+    init_pages(app)
     return app
 
 

@@ -3,6 +3,9 @@
 from collections.abc import Sequence
 
 from flask import Flask, render_template
+from werkzeug.exceptions import HTTPException
+
+from refurblog.pages import add_security_headers
 
 
 class StartProblem(Exception):
@@ -18,8 +21,10 @@ def stopped_app(problem: StartProblem) -> Flask:
     """An app that answers every address with the problem."""
     app = Flask(__package__)
 
-    @app.before_request
-    def show_problem():
+    # This app has no pages, only its styles and fonts. Every other address ends up here.
+    @app.errorhandler(HTTPException)
+    def show_problem(_error):
         return render_template("stopped.html", problem=problem), 503
 
+    app.after_request(add_security_headers)
     return app
