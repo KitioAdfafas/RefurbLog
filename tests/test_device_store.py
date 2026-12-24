@@ -1,12 +1,10 @@
 import secrets
-import shutil
 import time
-from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime
-from threading import Barrier
 from zoneinfo import ZoneInfo
 
 import pytest
+from conftest import all_at_once, migrations_up_to
 from sqlalchemy import event, select
 from sqlalchemy.exc import IntegrityError
 
@@ -14,13 +12,7 @@ from refurblog import create_app
 from refurblog.database import get_db, get_settings, make_engine
 from refurblog.device_store import add_device, change_device, delete_device, today
 from refurblog.models import Device, NumberDay
-from refurblog.updates import MIGRATIONS, update_database
-
-
-@pytest.fixture
-def db(app):
-    with app.app_context():
-        yield get_db()
+from refurblog.updates import update_database
 
 
 def values(**changes):
@@ -134,20 +126,6 @@ def test_details_start_as_not_filled_in(db):
     assert [device.charger, device.battery_health, device.condition] == [None, None, "untested"]
 
 
-def all_at_once(app, jobs):
-    """Run every job in its own thread, each with the read open that the login check leaves behind."""
-    everyone_is_ready = Barrier(len(jobs))
-
-    def work(job):
-        with app.app_context():
-            get_settings()
-            everyone_is_ready.wait()
-            return job(get_db())
-
-    with ThreadPoolExecutor(len(jobs)) as pool:
-        return list(pool.map(work, jobs))
-
-
 def test_eight_devices_at_the_same_moment(app):
     numbers = all_at_once(app, [lambda db: add(db).number] * 8)
     assert sorted(numbers) == [f"20261224-0{n}" for n in range(1, 9)]
@@ -183,11 +161,7 @@ def test_today_follows_the_time_zone(monkeypatch):
 
 
 def test_update_from_the_first_version_keeps_the_settings(data_dir, tmp_path):
-    first_version = tmp_path / "migrations"
-    (first_version / "versions").mkdir(parents=True)
-    shutil.copy(MIGRATIONS / "env.py", first_version)
-    shutil.copy(MIGRATIONS / "versions/0001_settings.py", first_version / "versions")
-    update_database(data_dir / "refurblog.db", data_dir / "backups", first_version)
+    update_database(data_dir / "refurblog.db", data_dir / "backups", migrations_up_to("0001", tmp_path))
     with make_engine(data_dir / "refurblog.db").begin() as connection:
         connection.exec_driver_sql(
             "INSERT INTO settings (id, password_hash, login_key, home_currency) VALUES (1, 'hash', 'key', 'MKD')"

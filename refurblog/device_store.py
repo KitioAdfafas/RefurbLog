@@ -11,7 +11,8 @@ from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from refurblog.models import NOT_HERE_YET, Device, NumberDay
+from refurblog.models import NOT_HERE_YET, PRICE_COLUMNS, Base, Device, Lot, NumberDay
+from refurblog.money import split_evenly
 
 
 def today() -> date:
@@ -27,7 +28,7 @@ def add_device(db: Session, values: dict, form_key: str) -> int:
         if device.status in NOT_HERE_YET:
             device.got_on = None
         else:
-            device.number = _next_number(db, device.got_on)
+            device.number = next_number(db, device.got_on)
         db.add(device)
         db.flush()
         device_id = device.id  # After the commit this would be one more read, which could fail.
@@ -43,20 +44,20 @@ def add_device(db: Session, values: dict, form_key: str) -> int:
 
 
 def change_device(db: Session, device_id: int, values: dict) -> bool:
-    """Change a device. Its number stays. Returns False if the device is gone."""
-    db.rollback()
-    # This changes nothing, but from here on nobody else can save until this is done.
-    if not db.execute(update(Device).where(Device.id == device_id).values(id=Device.id)).rowcount:
-        db.rollback()
+    """Change a device. Its number stays. Returns False if the device is gone.
+
+    The price of a device in a lot only changes together with the lot.
+    """
+    if not start_change(db, Device, device_id):
         return False
     device = db.get(Device, device_id)
-    for name, value in values.items():
-        getattr(device, name)  # A misspelled name stops here instead of being ignored.
-        setattr(device, name, value)
+    if device.lot_id is not None:
+        values = {name: value for name, value in values.items() if name not in PRICE_COLUMNS}
+    set_values(device, values)
     try:
         if device.number is None and device.status not in NOT_HERE_YET:
             with db.no_autoflush:
-                device.number = _next_number(db, device.got_on)
+                device.number = next_number(db, device.got_on)
         db.commit()
     except IntegrityError:
         db.rollback()
@@ -65,13 +66,55 @@ def change_device(db: Session, device_id: int, values: dict) -> bool:
 
 
 def delete_device(db: Session, device_id: int) -> None:
-    """Delete a device for good. Its number stays used."""
-    db.rollback()
-    db.execute(delete(Device).where(Device.id == device_id))
+    """Delete a device for good. Its number stays used.
+
+    If it was in a lot, the others take over its share. A lot without devices is deleted too.
+    """
+    if not start_change(db, Device, device_id):
+        return
+    device = db.get(Device, device_id)
+    lot = device.lot
+    if lot is not None:
+        _hand_on_share(lot, device)
+    db.delete(device)
+    db.flush()
+    if lot is not None and not db.scalar(select(Device.id).where(Device.lot_id == lot.id).limit(1)):
+        db.execute(delete(Lot).where(Lot.id == lot.id))
     db.commit()
 
 
-def _next_number(db: Session, day: date) -> str:
+def start_change(db: Session, table: type[Base], row_id: int) -> bool:
+    """Start to change a row. Returns False if it is gone."""
+    db.rollback()
+    # This changes nothing, but from here on nobody else can save until this is done.
+    if db.execute(update(table).where(table.id == row_id).values(id=table.id)).rowcount:
+        return True
+    db.rollback()
+    return False
+
+
+def set_values(row: Base, values: dict) -> None:
+    """Change these columns of a row."""
+    for name, value in values.items():
+        getattr(row, name)  # A misspelled name stops here instead of being ignored.
+        setattr(row, name, value)
+
+
+def _hand_on_share(lot: Lot, device: Device) -> None:
+    """Split the share of a device over the others, so that they still add up to the total."""
+    others = [other for other in lot.devices if other is not device]
+    if lot.total_cents is None or not others:
+        return
+    shares = [other.price_cents for other in lot.devices]
+    if sorted(shares) == sorted(split_evenly(lot.total_cents, len(shares))):
+        for other, share in zip(others, split_evenly(lot.total_cents, len(others))):
+            other.price_cents = share
+    else:
+        for other, extra in zip(others, split_evenly(device.price_cents, len(others))):
+            other.price_cents += extra
+
+
+def next_number(db: Session, day: date) -> str:
     """The date and that day's next counter, such as 20261224-01."""
     first = insert(NumberDay).values(day=day, last=1)
     counter = db.scalar(

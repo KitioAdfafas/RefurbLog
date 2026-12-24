@@ -2,8 +2,8 @@
 
 from datetime import date
 
-from sqlalchemy import CheckConstraint, MetaData
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from sqlalchemy import CheckConstraint, ForeignKey, MetaData
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 CURRENCIES = ("EUR", "MKD", "USD", "GBP")
 
@@ -32,6 +32,9 @@ DRIVE_TYPES = {"ssd": "SSD", "hdd": "HDD", "emmc": "eMMC", "none": "No drive"}
 NOT_HERE_YET = ("bought", "on_the_way")
 # The database already knows these, but no page offers them yet.
 LATER_STATUSES = ("sold", "for_parts")
+
+# What a device paid for on its own has. In a lot, these come from the lot, and price_cents is its share.
+PRICE_COLUMNS = ("price_cents", "currency", "rate", "bought_on")
 
 
 def one_of(column: str, codes) -> CheckConstraint:
@@ -74,6 +77,40 @@ class NumberDay(Base):
     last: Mapped[int]
 
 
+class LastRate(Base):
+    """The rate that was typed last for a currency, to fill it in the next time."""
+
+    __tablename__ = "last_rates"
+    __table_args__ = (one_of("currency", CURRENCIES), CheckConstraint("rate > 0", name="rate"))
+
+    currency: Mapped[str] = mapped_column(primary_key=True)
+    rate: Mapped[int]
+
+
+class Lot(Base):
+    """Devices that were bought together. Amounts are whole cents and rates whole millionths."""
+
+    __tablename__ = "lots"
+    __table_args__ = (
+        one_of("currency", CURRENCIES),
+        CheckConstraint("rate > 0", name="rate"),
+        CheckConstraint("total_cents >= 0", name="total_cents"),
+        {"sqlite_autoincrement": True},
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    form_key: Mapped[str] = mapped_column(unique=True)  # finds a form that was sent twice
+    name: Mapped[str]
+    bought_from: Mapped[str] = mapped_column(default="")
+    bought_on: Mapped[date]
+    total_cents: Mapped[int | None]  # Empty means that every device has its own price.
+    currency: Mapped[str]
+    rate: Mapped[int]
+    note: Mapped[str] = mapped_column(default="")
+
+    devices: Mapped[list["Device"]] = relationship(back_populates="lot", order_by="Device.id")
+
+
 class Device(Base):
     """A laptop, phone or tablet."""
 
@@ -88,6 +125,16 @@ class Device(Base):
         CheckConstraint("drive_gb > 0", name="drive_gb"),
         CheckConstraint("battery_health BETWEEN 0 AND 100", name="battery_health"),
         CheckConstraint("number IS NOT NULL OR status IN ('bought', 'on_the_way')", name="has_number"),
+        CheckConstraint("price_cents >= 0", name="price_cents"),
+        one_of("currency", CURRENCIES),
+        CheckConstraint("rate > 0", name="rate"),
+        # A single device has a full price or none. In a lot, currency, rate and date come from the lot.
+        CheckConstraint(
+            "CASE WHEN lot_id IS NULL "
+            "THEN (price_cents IS NULL) = (currency IS NULL) AND (currency IS NULL) = (rate IS NULL) "
+            "ELSE currency IS NULL AND rate IS NULL AND bought_on IS NULL END",
+            name="price",
+        ),
         # Otherwise SQLite gives the id of a deleted device to the next one.
         {"sqlite_autoincrement": True},
     )
@@ -110,3 +157,10 @@ class Device(Base):
     charger: Mapped[bool | None]
     battery_health: Mapped[int | None]
     note: Mapped[str] = mapped_column(default="")
+    lot_id: Mapped[int | None] = mapped_column(ForeignKey("lots.id"), index=True)
+    price_cents: Mapped[int | None]  # its own price, or its share in the currency of its lot
+    currency: Mapped[str | None]
+    rate: Mapped[int | None]
+    bought_on: Mapped[date | None]
+
+    lot: Mapped[Lot | None] = relationship(back_populates="devices")

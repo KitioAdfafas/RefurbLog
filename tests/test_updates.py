@@ -9,6 +9,7 @@ import pytest
 from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
 from alembic.script import ScriptDirectory
+from conftest import migrations_up_to
 from sqlalchemy import create_engine, inspect
 from sqlalchemy.exc import IntegrityError
 
@@ -317,6 +318,36 @@ def test_rules_match_the_migrations(data_dir):
             for engine in (from_models, from_migrations)
         ]
         assert rules[0] == rules[1]
+
+
+def test_update_to_lots_keeps_every_device(tmp_path):
+    db_file, backups = tmp_path / "refurblog.db", tmp_path / "backups"
+    update_database(db_file, backups, migrations_up_to("0002", tmp_path))
+    names = (
+        "form_key, number, got_on, status, type, brand, model, serial, cpu, ram_gb, drive_type, drive_gb, "
+        "condition, grade, charger, battery_health, note"
+    )
+    full = "'20261224-01', '2026-12-24', 'sold', 'laptop', 'Dell', 'L5430', 'S1', 'i5', 16, 'ssd', 256, 'dead', 'B', 1, 80, 'n'"
+    short = "NULL, NULL, 'on_the_way', 'phone', '', 'A52', '', '', NULL, NULL, NULL, 'untested', NULL, NULL, NULL, ''"
+    run(db_file, "INSERT INTO settings (id, password_hash, login_key, home_currency) VALUES (1, 'hash', 'key', 'MKD')")
+    run(db_file, "INSERT INTO number_days (day, last) VALUES ('2026-12-24', 1)")
+    run(db_file, f"INSERT INTO devices ({names}) VALUES ('a', {full}), ('b', {short}), ('c', {short})")
+    run(db_file, "DELETE FROM devices WHERE id = 3")
+    tables = ("devices", "settings", "number_days")
+    before = {table: run(db_file, f"SELECT * FROM {table}") for table in tables}
+    assert len(before["devices"]) == 2
+
+    update_database(db_file, backups, migrations_up_to("0003", tmp_path))
+
+    after = {table: run(db_file, f"SELECT * FROM {table}") for table in tables}
+    assert device_columns(db_file)[-5:] == ["lot_id", "price_cents", "currency", "rate", "bought_on"]
+    assert after == before | {"devices": [device + (None,) * 5 for device in before["devices"]]}
+    [copy] = backups.iterdir()
+    assert (version(copy), version(db_file)) == ("0002", "0003")
+    assert {table: run(copy, f"SELECT * FROM {table}") for table in tables} == before
+    # The id of the deleted device does not come back.
+    run(db_file, f"INSERT INTO devices ({names}) VALUES ('d', {short})")
+    assert run(db_file, "SELECT max(id) FROM devices") == [(4,)]
 
 
 def test_links_between_tables_are_enforced(old):
