@@ -1,9 +1,34 @@
 # RefurbLog
 
-RefurbLog is a web app for people who buy, repair and resell used devices such
-as laptops and phones. The goal is one place for every device: its specs, what
-it cost, the parts it needs and the profit when it sells. You run it on your
-own server at home.
+RefurbLog is a small web app for people who buy laptops, phones and tablets to
+fix and resell. It will keep track of what each device is, what it still needs,
+what it really cost and what it earned. You run it on your own server at home.
 
-**Early development:** RefurbLog is not ready for real use yet. Most features
-are still missing, and anything can change.
+## Status
+
+Early development. Do not use it for real devices yet. You can set a password
+and a home currency, log in and log out. Adding devices comes next.
+
+## Try it
+
+You need Python 3.12 or newer, on Linux or macOS. Clone the repo, open a
+terminal in its folder and run:
+
+```
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+.venv/bin/flask --app refurblog run
+```
+
+Then open http://127.0.0.1:5000. To open it from a phone on the same network,
+add `--host 0.0.0.0` to the last command and use your computer's address.
+If port 5000 is already in use, add `--port 5001`.
+
+## Good to know
+
+- Everything is saved in the `data` folder.
+- It is meant for a home network or a VPN. Do not open it to the internet.
+
+## License
+
+AGPL-3.0
