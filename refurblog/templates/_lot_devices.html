@@ -28,7 +28,7 @@
     </div>
     <div class="field">
       <input type="text" id="{{ model }}" name="row_model" value="{{ row.model }}" autocomplete="off" placeholder="Model" aria-label="Model"
-        {{- described(model, "") }}{{ " autofocus" if focus_last and loop.last }}>
+        {{- described(model, "") }}{{ " autofocus" if place == focus }}>
     </div>
     {% endif %}
     {{ below("row_type-" ~ place, "") }}

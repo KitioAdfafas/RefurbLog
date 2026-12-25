@@ -15,6 +15,7 @@ from refurblog.typed import LONGEST_NOTE, Typed
 
 MODES = {"total": "One total", "each": "Per device"}
 MOST_ROWS = 100
+FILL_IN = "Fill in this device first."
 TOO_MANY = f"A lot can have at most {MOST_ROWS} devices."
 
 
@@ -118,6 +119,11 @@ def row_for(device: Device) -> Row:
     if device.lot is None:
         return Row(device.id, device.type, device_name(device))
     return next(row for row in rows_of(device.lot) if row.device_id == device.id)
+
+
+def unfinished(rows: list[Row]) -> int | None:
+    """The place of the first device without a model, or None if there is none."""
+    return next((place for place, row in enumerate(rows) if row.device_id is None and not row.model.strip()), None)
 
 
 def change_rows(rows: list[Row], do: str, brought: Row | None) -> list[Row]:

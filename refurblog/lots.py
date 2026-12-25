@@ -6,6 +6,7 @@ from sqlalchemy import and_, or_, select
 
 from refurblog.database import get_db, home_currency
 from refurblog.lot_form import (
+    FILL_IN,
     MODES,
     MOST_ROWS,
     TOO_MANY,
@@ -20,6 +21,7 @@ from refurblog.lot_form import (
     read_was_in,
     row_for,
     rows_of,
+    unfinished,
 )
 from refurblog.lot_store import LotChanged, add_lot, change_lot, delete_lot, lot_state
 from refurblog.models import CURRENCIES, Device, Lot
@@ -110,13 +112,16 @@ def _use_form(lot: Lot | None):
     rows = read_rows(request.form)
     do = request.form.get("do", "")
     picked = _free_device(request.form.get("bring", ""), lot)
+    if do == "row" and (place := unfinished(rows)) is not None:
+        once = request.form.get("once") or new_key()
+        return _form_page(lot, _typed(), rows, {f"row_model-{place}": FILL_IN}, once, focus=place)
     if do != "save":
         changed = change_rows(rows, do, picked and row_for(picked))
         full = do in ("row", "bring") and len(rows) >= MOST_ROWS and changed == rows
         errors = {"devices": TOO_MANY} if full else {}
         # Nothing was saved or refused, so this is still the same form.
         once = request.form.get("once") or new_key()
-        return _form_page(lot, _typed(), changed, errors, once, focus_last=do == "row")
+        return _form_page(lot, _typed(), changed, errors, once, focus=len(changed) - 1 if do == "row" else None)
     values, devices, errors = read_lot(request.form, home_currency(), _known(rows))
     if picked and picked.id not in [row.device_id for row in rows]:
         errors["bring"] = "Press Put in to add this device, or choose Pick one."
@@ -142,7 +147,7 @@ def _typed() -> dict[str, str]:
 
 
 def _form_page(
-    lot: Lot | None, typed: dict, rows: list[Row], errors: dict, once: str, focus_last: bool = False
+    lot: Lot | None, typed: dict, rows: list[Row], errors: dict, once: str, focus: int | None = None
 ) -> str:
     """The page to add a lot, or to edit this one."""
     listed = {row.device_id for row in rows if row.device_id is not None}
@@ -160,7 +165,7 @@ def _form_page(
         rows=rows,
         errors=errors,
         once=once,
-        focus_last=focus_last,
+        focus=focus,
         address=url_for("lots.edit", lot_id=lot.id) if lot else url_for("lots.add"),
         picked=request.form.get("bring", ""),
         was_in=sorted(was_in),

@@ -27,6 +27,7 @@ from refurblog.lot_form import MOST_ROWS, Row, change_rows, preview, read_rows
 from refurblog.lot_store import delete_lot
 
 EACH = {"mode": "each", "price": ""}
+FILL_IN = "Fill in this device first."
 
 
 def rows_in(page):
@@ -89,10 +90,10 @@ def test_form_starts_with_the_usual_answers(owner):
 
 
 def test_adding_leads_to_a_device_or_a_lot(owner):
-    for address, here in {"/devices/add": "One device", "/lots/add": "A whole lot"}.items():
+    for address, here in {"/devices/add": "One device", "/lots/add": "Lot"}.items():
         page = owner.get(address).text
         links = re.findall(r'<a href="([^"]*)"( aria-current="page")?>([^<]*)</a>', page)
-        assert [(link, text) for link, _, text in links] == [("/devices/add", "One device"), ("/lots/add", "A whole lot")]
+        assert [(link, text) for link, _, text in links] == [("/devices/add", "One device"), ("/lots/add", "Lot")]
         assert [text for _, current, text in links if current] == [here]
 
 
@@ -304,6 +305,28 @@ def test_new_row_has_the_type_above_it_and_the_focus(owner):
     assert rows_in(answer)[2] == ("", "tablet", "", "")
     assert re.findall(r'id="row_model-(\d+)"[^>]* autofocus', answer.text) == ["2"]
     assert "autofocus" not in owner.get("/lots/add").text
+
+
+@pytest.mark.parametrize(
+    "models, typed, unfinished",
+    [
+        (("Pixel", ""), {}, "1"),
+        (("", "Pixel"), {}, "0"),
+        (("", ""), {}, "0"),
+        (("Pixel", "  "), {}, "1"),
+        (("Pixel", ""), {"shares": ["", "45"]}, "1"),
+    ],
+)
+def test_no_new_row_before_the_others_have_a_model(owner, models, typed, unfinished):
+    answer = add_lot(owner, models, do="row", **typed)
+    assert answer.status_code == 200 and len(rows_in(answer)) == 2
+    assert re.findall(r'id="row_model-(\d+)-error">([^<]*)<', answer.text) == [(unfinished, FILL_IN)]
+    assert re.findall(r'id="row_model-(\d+)"[^>]* autofocus', answer.text) == [unfinished]
+
+
+def test_other_buttons_do_not_ask_for_the_model(owner):
+    for do in ("show", "take-0", "bring"):
+        assert FILL_IN not in words(add_lot(owner, ("Pixel", ""), do=do))
 
 
 def test_all_rows_can_be_taken_out(owner):

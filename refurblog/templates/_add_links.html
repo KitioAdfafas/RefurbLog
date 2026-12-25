@@ -1,6 +1,6 @@
-{# One device or a whole lot, at the top of both Add pages. #}
+{# One device or a lot, at the top of both Add pages. #}
 <nav class="choices form" aria-label="What to add">
-  {% for page, text in [("devices.add", "One device"), ("lots.add", "A whole lot")] %}
+  {% for page, text in [("devices.add", "One device"), ("lots.add", "Lot")] %}
   <a href="{{ url_for(page) }}"{{ ' aria-current="page"' | safe if request.endpoint == page }}>{{ text }}</a>
   {% endfor %}
 </nav>
