@@ -1,0 +1,23 @@
+{# The picked device, below its row or beside the list. Uses device, currency and today. #}
+<section class="panel" aria-label="Selected device">
+  {% include "_device_drawing.html" %}
+  <div class="panel-text">
+    <div class="panel-title">
+      <h2>{{ device | device_name }}</h2>
+      <p class="status"><i class="square status-{{ device.status }}"></i>{{ STATUSES[device.status] }}</p>
+      <p class="hint">{{ device.number or "Gets its number when it arrives." }}</p>
+    </div>
+    <p>{{ device | specs_line }}</p>
+    {% set price, day = device | price_text(currency), device | bought_on %}
+    {% if price %}
+    <p class="panel-price">{{ price }}</p>
+    {% endif %}
+    {% if day %}
+    {% set days = day | days_ago(today) %}
+    <p class="hint">
+      {%- if device.lot %}{{ device.lot.name }}, bought{% else %}Bought{% endif %}
+      {{ "today" if not days else "1 day ago" if days == 1 else days ~ " days ago" }}</p>
+    {% endif %}
+    <a class="button" href="{{ url_for('devices.show', device_id=device.id) }}">Open device</a>
+  </div>
+</section>

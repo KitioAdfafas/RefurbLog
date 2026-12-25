@@ -63,6 +63,30 @@ def test_login_never_leads_to_another_site(target):
     assert safe_next(target) == "/"
 
 
+@pytest.mark.parametrize(("current", "target"), [
+    ("http://localhost/?q=dell&sort=price", "/login?next=/?q%3Ddell%26sort%3Dprice"),
+    ("http://localhost/", "/login"),
+    ("", "/login"),
+    ("https://evil.example/devices/1", "/login?next=/devices/1"),
+    ("http://[", "/login"),
+])
+def test_search_after_a_logout_opens_the_login_page(app, owner, current, target):
+    # Otherwise the login page would land in the list. It leads back to the page, not to the part.
+    answer = app.test_client().get("/?q=del", headers={"HX-Request": "true", "HX-Current-URL": current})
+    assert (answer.status_code, answer.data, answer.headers["HX-Redirect"]) == (204, b"", target)
+
+
+def test_row_button_after_a_logout_opens_the_login_page(app, owner):
+    headers = {"HX-Request": "true", "HX-Current-URL": "http://localhost/lots/add"}
+    answer = app.test_client().post("/lots/add", headers=headers)
+    assert (answer.status_code, answer.headers["HX-Redirect"]) == (204, "/login?next=/lots/add")
+
+
+def test_part_of_a_page_before_the_first_start(client):
+    answer = client.get("/", headers={"HX-Request": "true"})
+    assert (answer.status_code, answer.headers["HX-Redirect"]) == (204, "/start")
+
+
 def test_login_page_is_skipped_when_logged_in(owner):
     assert owner.get("/login").location == "/"
     assert owner.get("/login?next=/devices/1").location == "/devices/1"

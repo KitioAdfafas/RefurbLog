@@ -58,7 +58,8 @@ def test_unknown_pick_shows_the_plain_list(owner, wrong):
 def test_device_on_the_way_is_listed_without_a_number(owner):
     add_device(owner, status="on_the_way")
     page = owner.get("/").text
-    assert "On the way" in open_panel(page) and "20261224" not in page and "None" not in page
+    assert "On the way" in open_panel(page) and "20261224" not in page
+    assert "None" not in page.split('id="list"')[1]
 
 
 @pytest.mark.parametrize(

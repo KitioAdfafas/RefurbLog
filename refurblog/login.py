@@ -13,6 +13,7 @@ import click
 from flask import (
     Blueprint,
     Flask,
+    Response,
     current_app,
     g,
     redirect,
@@ -71,13 +72,20 @@ def check_login():
     if request.endpoint is None:
         return None
     if settings is None:
-        return None if request.endpoint == "login.start" else redirect(url_for("login.start"))
+        return None if request.endpoint == "login.start" else _lead_to(url_for("login.start"))
     if g.logged_in and request.endpoint == "login.login":
         # Also for a second login page that was still open in this browser.
         return redirect(safe_next(request.args.get("next")))
     if g.logged_in or request.endpoint in PUBLIC:
         return None
-    return redirect(url_for("login.login", next=asked_for()))
+    return _lead_to(url_for("login.login", next=asked_for()))
+
+
+def _lead_to(address: str) -> Response:
+    """Open this address. HTMX would put it into a part of the page, so it gets told to leave the page."""
+    if request.headers.get("HX-Request"):
+        return Response(status=204, headers={"HX-Redirect": address})
+    return redirect(address)
 
 
 @login.route("/start", methods=["GET", "POST"])
@@ -180,12 +188,19 @@ def usable_password(password: str) -> str:
 
 def asked_for() -> str | None:
     """The address to open after login, or None if that is simply the home page."""
-    # An address that was sent a form may not open as a page.
-    if request.method not in ("GET", "HEAD"):
+    if request.headers.get("HX-Request"):
+        # The page that is open, and not the address of the part it wanted.
+        try:
+            parts = urlsplit(request.headers.get("HX-Current-URL", "/"))
+        except ValueError:
+            return None
+    elif request.method in ("GET", "HEAD"):
+        parts = urlsplit(request.url)
+    else:
+        # An address that was sent a form may not open as a page.
         return None
-    parts = urlsplit(request.url)
     address = f"{parts.path}?{parts.query}" if parts.query else parts.path
-    return None if address == "/" else address
+    return None if address in ("", "/") else address
 
 
 def safe_next(target: str | None) -> str:

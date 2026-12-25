@@ -13,7 +13,11 @@
   <header>
     <a class="brand" href="/">RefurbLog</a>
     {% if g.logged_in %}
-    <form class="log-out" method="post" action="{{ url_for('login.logout') }}">
+    {% block search %}{% endblock %}
+    <button class="icon" type="button" popovertarget="menu" aria-label="Menu">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+    </button>
+    <form id="log-out" class="log-out" method="post" action="{{ url_for('login.logout') }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <button class="button quiet">Log out</button>
     </form>
@@ -23,6 +27,13 @@
     </a>
     {% endif %}
   </header>
+  {% if g.logged_in %}
+  {% block menu %}
+  <div id="menu" class="menu" popover>
+    <button class="button quiet" form="log-out">Log out</button>
+  </div>
+  {% endblock %}
+  {% endif %}
   <main>
     {% block content %}{% endblock %}
   </main>

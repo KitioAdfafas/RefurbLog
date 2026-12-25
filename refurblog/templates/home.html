@@ -1,41 +1,100 @@
 {% extends "base.html" %}
 {% block title %}Devices{% endblock %}
+{% block search %}
+{% if has_devices %}
+<label class="icon" for="q" title="Search">
+  <span class="unseen">Search</span>
+  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>
+</label>
+{% endif %}
+{% endblock %}
+{# With devices, the menu is part of the form below. #}
+{% block menu %}
+{% if not has_devices %}
+{{ super() }}
+{% endif %}
+{% endblock %}
 {% block content %}
-<h1>Devices</h1>
-{% if devices %}
-<ul class="devices{{ ' unasked' if not picked }}">
-  {% for device in devices %}
-  {% set open = device is sameas (picked or devices[0]) %}
-  <li>
-    <a class="row{{ ' picked' if open }}" id="device-{{ device.id }}" href="{{ url_for('pages.home', device=device.id, _anchor='device-' ~ device.id) }}"
-      {%- if device is sameas picked %} aria-current="true"{% endif %}>
-      <strong>{{ device | device_name }}</strong>
-      <span class="specs">{{ device | specs_line }}</span>
-      <i class="square status-{{ device.status }}"></i>
-      <span class="state">{{ STATUSES[device.status] }}</span>
-      <span class="small-number">{{ device.number or "" }}</span>
-    </a>
-    {% if open %}
-    <section class="panel" aria-label="Selected device">
-      {% include "_device_drawing.html" %}
-      <div class="panel-text">
-        <div class="panel-title">
-          <h2>{{ device | device_name }}</h2>
-          <p class="status"><i class="square status-{{ device.status }}"></i>{{ STATUSES[device.status] }}</p>
-          <p class="hint">{{ device.number or "Gets its number when it arrives." }}</p>
-        </div>
-        <p>{{ device | specs_line }}</p>
-        <a class="button" href="{{ url_for('devices.show', device_id=device.id) }}">Open device</a>
+{% if has_devices %}
+{# Everything typed or picked here loads the list again. Without JavaScript the Show button does. #}
+<form id="view" action="{{ url_for('pages.home') }}" hx-get="{{ url_for('pages.home') }}" hx-trigger="input delay:250ms, submit" hx-target="#list"
+  hx-select="#list" hx-swap="outerHTML" hx-replace-url="true" hx-sync="this:replace" autocomplete="off">
+  {% if asked %}
+  <input type="hidden" name="device" value="{{ asked.id }}">
+  {% endif %}
+  <h1>Devices</h1>
+  <div id="menu" class="menu" popover>
+    <div class="control" role="radiogroup" aria-labelledby="group-by">
+      <span id="group-by">Group by</span>
+      <div class="switch">
+        {% for code, text in GROUPS.items() %}
+        <label><input type="radio" name="group" value="{{ code }}"{{ " checked" if code == view.group }}>{{ text }}</label>
+        {% endfor %}
       </div>
-    </section>
-    {% endif %}
-  </li>
-  {% endfor %}
-</ul>
+    </div>
+    <label class="control">Sort by
+      <select name="sort">
+        {% for code, text in SORTS.items() %}
+        <option value="{{ code }}"{{ " selected" if code == view.sort }}>{{ text }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <noscript><button class="button quiet">Show</button></noscript>
+    <button class="button quiet narrow" form="log-out">Log out</button>
+  </div>
+  <input type="search" id="q" name="q" value="{{ view.q }}" placeholder="Search model, lot or notes" aria-label="Search devices" enterkeyhint="search">
+</form>
+<div id="list">
+  {% if groups %}
+  <div class="devices{{ ' unasked' if not picked }}">
+    {% set opened = picked or groups[0].devices[0] %}
+    {% for group in groups %}
+    <div class="group">
+      {% if group.title %}
+      <h2 class="group-title">
+        {% if group.lot %}
+        <a href="{{ url_for('lots.show', lot_id=group.lot.id) }}">{{ group.title }}</a>
+        {% else %}
+        {{ group.title }}
+        {% endif %}
+        {% if group.total is not none %}
+        <span>{{ group.total | money_text(currency) }}</span>
+        {% endif %}
+      </h2>
+      {% endif %}
+      <ul>
+        {% for device in group.devices %}
+        {% set open = device is sameas opened %}
+        <li>
+          <a class="row{{ ' picked' if open }}" id="device-{{ device.id }}" href="{{ url_for('pages.home', device=device.id, _anchor='device-' ~ device.id, **view.args) }}"
+            {%- if device is sameas picked %} aria-current="true"{% endif %}>
+            <strong>{{ device | device_name }}</strong>
+            <span class="specs">{{ device | specs_line }}</span>
+            <i class="square status-{{ device.status }}"></i>
+            <span class="state">{{ STATUSES[device.status] }}</span>
+            <span class="amount">{{ prices[device.id] | money_text if prices[device.id] is not none }}</span>
+            <span class="small-number">{{ device.number or "" }}</span>
+          </a>
+          {% if open %}
+          {% include "_device_panel.html" %}
+          {% endif %}
+        </li>
+        {% endfor %}
+      </ul>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <p class="card">Nothing found for “{{ view.q }}”.</p>
+  {% endif %}
+</div>
 {% else %}
-<section class="card form">
-  <p>No devices yet.</p>
-  <a class="button" href="{{ url_for('devices.add') }}">Add device</a>
-</section>
+<h1>Devices</h1>
+<div id="list">
+  <section class="card form">
+    <p>No devices yet.</p>
+    <a class="button" href="{{ url_for('devices.add') }}">Add device</a>
+  </section>
+</div>
 {% endif %}
 {% endblock %}
