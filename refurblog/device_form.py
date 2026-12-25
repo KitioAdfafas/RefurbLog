@@ -1,12 +1,12 @@
 """Turns what was typed about a device into values, or into messages about mistakes."""
 
-import re
 from collections.abc import Mapping
-from datetime import date, timedelta
+from datetime import date
 
 from refurblog.device_store import today
 from refurblog.models import (
     CONDITIONS,
+    CURRENCIES,
     DRIVE_TYPES,
     GRADES,
     NOT_HERE_YET,
@@ -14,15 +14,18 @@ from refurblog.models import (
     TYPES,
     Device,
 )
+from refurblog.money import money_text, rate_text
+from refurblog.typed import LONGEST_NOTE, Typed
 
-LONGEST_TEXT = 200
-LONGEST_NOTE = 5000
-FIRST_DAY = date(2000, 1, 1)
-BIGGEST_SIZE = 1_000_000  # GB
 CHARGER = {"yes": True, "no": False}
 
 # The fields under "More details".
 FOLDED = (
+    "price",
+    "currency",
+    "rate",
+    "rate_for",
+    "bought_on",
     "brand",
     "serial",
     "cpu",
@@ -37,7 +40,7 @@ FOLDED = (
 )
 
 
-def new_fields() -> dict[str, str]:
+def new_fields(home: str) -> dict[str, str]:
     """What each field of the Add page starts with."""
     return {
         "type": "laptop",
@@ -45,28 +48,41 @@ def new_fields() -> dict[str, str]:
         "status": "arrived",
         "got_on": today().isoformat(),
         **dict.fromkeys(FOLDED, ""),
+        "currency": home,
         "condition": "untested",
     }
 
 
-def fields_of(device: Device) -> dict[str, str]:
+def fields_of(device: Device, home: str) -> dict[str, str]:
     """What each field starts with when a device is edited."""
-    fields = {name: getattr(device, name) for name in new_fields()}
+    price = device.price_cents
+    fields = {
+        "price": None if price is None else money_text(price),
+        "currency": device.currency or home,
+        "rate": rate_text(device.rate) if device.rate else "",
+        "rate_for": device.currency,
+    }
+    fields |= {name: getattr(device, name) for name in new_fields(home) if name not in fields}
     fields["got_on"] = (device.got_on or today()).isoformat()
     fields["charger"] = {True: "yes", False: "no"}.get(device.charger)
     return {name: "" if value is None else str(value) for name, value in fields.items()}
 
 
-def read_device(form: Mapping[str, str]) -> tuple[dict, dict]:
+def read_device(form: Mapping[str, str], home: str, old_got_on: date | None = None) -> tuple[dict, dict]:
     """The values to save, and a message for every field with a mistake.
 
-    When there are messages, the values are not complete and must not be saved.
+    When there are messages, the values are not complete and must not be saved. `old_got_on` is the
+    saved date, which a device keeps when it goes back on its way.
     """
-    typed = _Typed(form)
+    typed = Typed(form)
     values = {
         "type": typed.pick("type", TYPES, "Pick laptop, phone or tablet."),
         "model": typed.text("model"),
         "status": typed.pick("status", STATUSES, "Pick a status."),
+        "price_cents": typed.money("price"),
+        "currency": None,
+        "rate": None,
+        "bought_on": None,
         "brand": typed.text("brand"),
         "serial": typed.text("serial"),
         "cpu": typed.text("cpu"),
@@ -86,73 +102,26 @@ def read_device(form: Mapping[str, str]) -> tuple[dict, dict]:
         values["drive_type"] = typed.pick("drive_type", DRIVE_TYPES)
     if values["status"] not in NOT_HERE_YET:
         values["got_on"] = typed.day("got_on")
+    # Without a price there is nothing to convert, so the currency and the rate do not matter.
+    if typed.text("price"):
+        values["currency"] = typed.pick("currency", CURRENCIES, "Pick a currency.")
+        values["rate"] = typed.rate("rate", values["currency"], home)
+    if typed.text("bought_on"):
+        values["bought_on"] = typed.day("bought_on", "Type the date you bought it.")
+        got_on = values.get("got_on", old_got_on)
+        if "bought_on" not in typed.errors and got_on and values["bought_on"] > got_on:
+            typed.errors["bought_on"] = "This is after the date you got it."
     if values["drive_type"] == "none" and values["drive_gb"]:
         typed.errors["drive_gb"] = "Pick a drive type, or leave the size empty."
     return values, typed.errors
 
 
-def read_status(form: Mapping[str, str], has_number: bool) -> tuple[dict, dict]:
+def read_status(form: Mapping[str, str], device: Device) -> tuple[dict, dict]:
     """The same for the status box, which only asks for the date when a number is due."""
-    typed = _Typed(form)
+    typed = Typed(form)
     values = {"status": typed.pick("status", STATUSES, "Pick a status.")}
-    if not has_number and values["status"] not in NOT_HERE_YET:
-        values["got_on"] = typed.day("got_on")
+    if device.number is None and values["status"] not in NOT_HERE_YET:
+        values["got_on"] = got_on = typed.day("got_on")
+        if got_on and device.bought_on and got_on < device.bought_on:
+            typed.errors.setdefault("got_on", "This is before the purchase date.")
     return values, typed.errors
-
-
-class _Typed:
-    """Reads one field after the other and collects the mistakes."""
-
-    def __init__(self, form: Mapping[str, str]):
-        self._form = form
-        self.errors: dict[str, str] = {}
-
-    def text(self, name: str, longest: int = LONGEST_TEXT) -> str:
-        # Browsers send two characters for one line break.
-        text = self._form.get(name, "").replace("\r\n", "\n").strip()
-        if len(text) > longest:
-            self.errors[name] = f"Use at most {longest} characters."
-        return text
-
-    def pick(self, name: str, codes: Mapping[str, object], message: str = "") -> str | None:
-        """One of the codes. Without a message of its own, the field may be empty."""
-        code = self._form.get(name, "")
-        if code in codes:
-            return code
-        if code or message:
-            self.errors[name] = message or "Pick one from the list."
-        return None
-
-    def size(self, name: str) -> int | None:
-        """A size in GB. "16 GB" and "1 TB" work too."""
-        text = self.text(name)
-        if not text:
-            return None
-        match = re.fullmatch(r"(\d{1,9})\s*(gb|tb)?", text, re.IGNORECASE)
-        if match:
-            gb = int(match[1]) * (1000 if (match[2] or "").lower() == "tb" else 1)
-            if 1 <= gb <= BIGGEST_SIZE:
-                return gb
-        self.errors[name] = "Type a whole number of GB, such as 16."
-        return None
-
-    def percent(self, name: str) -> int | None:
-        text = self.text(name)
-        if not text:
-            return None
-        match = re.fullmatch(r"(\d{1,9})\s*%?", text)
-        if match and int(match[1]) <= 100:
-            return int(match[1])
-        self.errors[name] = "Type a number from 0 to 100."
-        return None
-
-    def day(self, name: str) -> date | None:
-        try:
-            day = date.fromisoformat(self.text(name))
-        except ValueError:
-            self.errors[name] = "Type the date you got it."
-            return None
-        # One day ahead is fine, because the server can be in another time zone.
-        if not FIRST_DAY <= day <= today() + timedelta(days=1):
-            self.errors[name] = "The date must be between 1 January 2000 and tomorrow."
-        return day

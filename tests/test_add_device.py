@@ -40,7 +40,7 @@ def device(**changes):
 
 
 def read(**changes):
-    return read_device(new_fields() | {"model": "Dell"} | changes)
+    return read_device(new_fields("EUR") | {"model": "Dell"} | changes, "EUR")
 
 
 def test_only_type_and_model_are_needed(owner):
@@ -65,6 +65,7 @@ def test_header_leads_to_adding_only_after_login(app, owner):
 
 def test_every_detail_is_saved(app, owner):
     typed = EVERY_DETAIL | {"brand": " Dell ", "note": "Loose hinge\r\nNo screws"}
+    typed |= {"price": "120", "currency": "EUR"}
     page = owner.get(add_device(owner, **typed).location).text
     saved = only_device(app)
     assert {name: getattr(saved, name) for name in EVERY_DETAIL} == EVERY_DETAIL | {
@@ -172,14 +173,14 @@ def test_empty_fields():
 def test_saved_device_gives_the_same_fields_back(app, owner, typed):
     add_device(owner, **typed)
     saved = only_device(app)
-    values, errors = read_device(fields_of(saved))
+    values, errors = read_device(fields_of(saved, "EUR"), "EUR")
     assert errors == {} and values["got_on"] == date(2026, 12, 24)
     assert all(getattr(saved, name) == value for name, value in values.items())
 
 
 def test_fields_of_a_device_on_the_way_offer_today(app, owner):
     add_device(owner, status="on_the_way")
-    assert fields_of(only_device(app))["got_on"] == today().isoformat()
+    assert fields_of(only_device(app), "EUR")["got_on"] == today().isoformat()
 
 
 @pytest.mark.parametrize(

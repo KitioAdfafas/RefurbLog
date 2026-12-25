@@ -1,3 +1,4 @@
+import json
 import re
 
 from conftest import first_start
@@ -22,6 +23,20 @@ def test_fonts_come_with_the_app(client):
     for font in fonts:
         assert client.get(f"/static/{font}").data.startswith(b"wOF2")
     assert "SIL OPEN FONT LICENSE" in client.get("/static/fonts/OFL.txt").text
+
+
+def test_htmx_comes_with_the_app(client):
+    page = client.get("/", follow_redirects=True).text
+    [script] = re.findall(r'<script src="([^"]*)" defer></script>', page)
+    assert re.match(r"/static/htmx-[0-9.]+\.min\.js", script)
+    assert client.get(script).data.startswith(b"var htmx=")
+    # Without these, the security headers would block it, or the browser would keep pages after a logout.
+    settings = re.search(r"""<meta name="htmx-config" content='([^']*)'>""", page)[1]
+    assert json.loads(settings) == {
+        "includeIndicatorStyles": False,
+        "allowEval": False,
+        "historyCacheSize": 0,
+    }
 
 
 def test_browser_may_only_load_from_refurblog(client):

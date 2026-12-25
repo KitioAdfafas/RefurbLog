@@ -1,41 +1,5 @@
 {# The fields to add or edit a device. Uses typed, errors, unfolded and number. #}
-{% macro described(name, hint) %}
-{%- if hint or errors[name] %} aria-describedby="{{ [name ~ '-hint' if hint, name ~ '-error' if errors[name]] | select | join(' ') }}"{% endif %}
-{%- if errors[name] %} aria-invalid="true"{% endif %}
-{%- endmacro %}
-
-{% macro below(name, hint) %}
-  {% if hint %}
-  <p class="hint" id="{{ name }}-hint">{{ hint }}</p>
-  {% endif %}
-  {% if errors[name] %}
-  <p class="error" id="{{ name }}-error">{{ errors[name] }}</p>
-  {% endif %}
-{% endmacro %}
-
-{% macro text_field(name, label, hint="", number=false) %}
-<div class="field">
-  <label for="{{ name }}">{{ label }}</label>
-  <input type="text" id="{{ name }}" name="{{ name }}" value="{{ typed[name] }}" autocomplete="off"
-    {%- if number %} inputmode="numeric"{% endif %}{{ described(name, hint) }}>
-  {{ below(name, hint) }}
-</div>
-{% endmacro %}
-
-{% macro pick_field(name, label, choices, empty="", class="") %}
-<div class="field {{ class }}">
-  <label for="{{ name }}">{{ label }}</label>
-  <select id="{{ name }}" name="{{ name }}"{{ described(name, "") }}>
-    {% if empty %}
-    <option value="">{{ empty }}</option>
-    {% endif %}
-    {% for code, text in choices.items() %}
-    <option value="{{ code }}"{{ " selected" if code == typed[name] }}>{{ text }}</option>
-    {% endfor %}
-  </select>
-  {{ below(name, "") }}
-</div>
-{% endmacro %}
+{% from "_field_macros.html" import described, below, text_field, pick_field with context %}
 
 <fieldset class="field"{{ described("type", "") }}>
   <legend>Type</legend>
@@ -61,12 +25,19 @@
 <details{{ " open" if unfolded or errors | select("in", FOLDED) | list }}>
   <summary>More details</summary>
   <div class="fields">
+    {% include "_price_fields.html" %}
+    {% set bought_hint = "Leave it empty if it is the day you got it." %}
+    <div class="field">
+      <label for="bought_on">Purchase date</label>
+      <input type="date" id="bought_on" name="bought_on" value="{{ typed.bought_on }}"{{ described("bought_on", bought_hint) }}>
+      {{ below("bought_on", bought_hint) }}
+    </div>
     {{ text_field("brand", "Brand") }}
     {{ text_field("serial", "Serial number or IMEI") }}
     {{ text_field("cpu", "CPU") }}
-    {{ text_field("ram_gb", "RAM", "In GB, such as 16", number=true) }}
+    {{ text_field("ram_gb", "RAM", "In GB, such as 16", keys="numeric") }}
     {{ pick_field("drive_type", "Drive type", DRIVE_TYPES, "Not noted", "laptop-only") }}
-    {{ text_field("drive_gb", "Storage size", "In GB, such as 256", number=true) }}
+    {{ text_field("drive_gb", "Storage size", "In GB, such as 256", keys="numeric") }}
     {{ pick_field("condition", "Condition", CONDITIONS) }}
     <div class="field">
       <label for="grade">Cosmetic grade</label>
@@ -79,7 +50,7 @@
       {{ below("grade", "") }}
     </div>
     {{ pick_field("charger", "Charger", {"yes": "Yes", "no": "No"}, "Not noted") }}
-    {{ text_field("battery_health", "Battery health", "In percent, from 0 to 100", number=true) }}
+    {{ text_field("battery_health", "Battery health", "In percent, from 0 to 100", keys="numeric") }}
     <div class="field">
       <label for="note">Note</label>
       <textarea id="note" name="note" rows="5"{{ described("note", "") }}>

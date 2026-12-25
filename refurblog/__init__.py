@@ -8,6 +8,7 @@ from flask import Flask
 from refurblog.database import init_database
 from refurblog.devices import init_devices
 from refurblog.login import init_login
+from refurblog.lots import init_lots
 from refurblog.pages import init_pages
 from refurblog.problems import StartProblem, stopped_app
 from refurblog.storage import load_secret_key, open_data_dir
@@ -35,6 +36,7 @@ def create_app(data_dir: Path | None = None) -> Flask:
     init_database(app, db_file)
     init_pages(app)
     init_devices(app)
+    init_lots(app)
     init_login(app)
     return app
 

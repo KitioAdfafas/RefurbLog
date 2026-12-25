@@ -1,0 +1,17 @@
+{# The price, its currency, and the rate if it is not the home currency. Uses typed and errors. #}
+{% from "_field_macros.html" import described, below, text_field with context %}
+<div class="price">
+  {{ text_field("price", "Price", keys="decimal") }}
+  <div class="field">
+    <label for="currency">Currency</label>
+    {# Only the part with this id is used, so the login page never ends up inside the form. #}
+    <select id="currency" name="currency" hx-get="{{ url_for('lots.rate') }}" hx-target="#rate" hx-select="#rate" hx-swap="outerHTML"
+      {{- described("currency", "") }}>
+      {% for code in CURRENCIES %}
+      <option value="{{ code }}"{{ " selected" if code == typed.currency }}>{{ code }}</option>
+      {% endfor %}
+    </select>
+    {{ below("currency", "") }}
+  </div>
+</div>
+{% include "_rate_field.html" %}

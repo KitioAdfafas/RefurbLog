@@ -3,6 +3,7 @@
 from datetime import date
 
 from refurblog.models import DRIVE_TYPES, Device
+from refurblog.money import money_text, to_home
 
 
 def device_name(device: Device) -> str:
@@ -35,6 +36,19 @@ def specs_line(device: Device) -> str:
     ram = size_text(device.ram_gb) if device.ram_gb else ""
     drive = "no drive" if device.drive_type == "none" else drive_text(device)
     return ", ".join(filter(None, [device.cpu, ram, drive])) or "No specs yet"
+
+
+def price_text(device: Device, home: str) -> str:
+    """The price, such as "30 EUR (1,845 MKD)". Empty if none is noted.
+
+    The second amount also shows a mistake in the rate.
+    """
+    if device.price_cents is None:
+        return ""
+    price = money_text(device.price_cents, device.currency)
+    if device.currency == home:
+        return price
+    return f"{price} ({money_text(to_home(device.price_cents, device.currency, device.rate, home), home)})"
 
 
 def day_text(day: date) -> str:

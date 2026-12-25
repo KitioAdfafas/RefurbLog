@@ -2,6 +2,7 @@ import html
 import re
 import shutil
 from concurrent.futures import ThreadPoolExecutor
+from html.parser import HTMLParser
 from threading import Barrier
 
 import pytest
@@ -46,6 +47,70 @@ def add_device(client, **fields):
         "got_on": "2026-12-24",
     }
     return client.post("/devices/add", data=form | fields)
+
+
+class FormReader(HTMLParser):
+    """Reads what a browser would send for the form with this address."""
+
+    def __init__(self, address):
+        super().__init__()
+        self.address = address
+        self.fields = {}
+        self.inside = False
+        self.select = self.textarea = None
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if tag == "form":
+            self.inside = attrs["action"] == self.address
+        if not self.inside:
+            return
+        if tag == "input" and (attrs["type"] != "radio" or "checked" in attrs):
+            self.fields[attrs["name"]] = attrs["value"]
+        elif tag == "select":
+            self.select = attrs["name"]
+        elif tag == "option" and ("selected" in attrs or self.select not in self.fields):
+            self.fields[self.select] = attrs["value"]
+        elif tag == "textarea":
+            self.textarea = attrs["name"]
+            self.fields[self.textarea] = ""
+
+    def handle_data(self, data):
+        if self.textarea:
+            self.fields[self.textarea] += data
+
+    def handle_endtag(self, tag):
+        if tag == "form":
+            self.inside = False
+        elif tag == "textarea" and self.textarea:
+            # A browser leaves out the first line break and sends the others as two characters.
+            text = self.fields[self.textarea].removeprefix("\n")
+            self.fields[self.textarea] = text.replace("\n", "\r\n")
+            self.textarea = None
+
+
+def read_form(client, address):
+    reader = FormReader(address)
+    reader.feed(client.get(address).text)
+    return reader.fields
+
+
+def edit(client, device_id, **changes):
+    """Open the Edit page and send everything back as it is there, plus the changes."""
+    address = f"/devices/{device_id}/edit"
+    return client.post(address, data=read_form(client, address) | changes)
+
+
+def change_status(client, device_id, **fields):
+    """Use the status box on the device page."""
+    return submit(client, f"/devices/{device_id}", to=f"/devices/{device_id}/status", **fields)
+
+
+def saved(app, device_id=1):
+    """Everything the database has about a device."""
+    with app.app_context():
+        device = get_db().get(Device, device_id)
+        return {column.name: getattr(device, column.name) for column in Device.__table__.columns}
 
 
 def count_devices(app):

@@ -190,6 +190,26 @@ form:has([name="type"]:is([value="phone"], [value="tablet"]):checked) .laptop-on
   display: none;
 }
 
+/* The currency is beside the amount. */
+.price {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 112px;
+  align-items: start;
+  gap: 8px;
+}
+
+.rate {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  white-space: nowrap;
+}
+
+/* No gap in the form while there is no rate to type. */
+#rate:not(:has(.field)) {
+  display: none;
+}
+
 .choices {
   display: grid;
   grid-template-columns: 1fr 1fr;

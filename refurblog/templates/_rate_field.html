@@ -1,0 +1,19 @@
+{# The rate, typed as "1 EUR = 61.5 MKD". Empty for the home currency. Uses typed and errors. #}
+{% from "_field_macros.html" import described, below with context %}
+{% set home = home_currency() %}
+<div id="rate">
+  {% if typed.currency in CURRENCIES and typed.currency != home %}
+  {% set first, second = rate_pair(typed.currency, home) %}
+  <div class="field">
+    <input type="hidden" name="rate_for" value="{{ typed.currency }}">
+    <label id="rate-label" for="rate-value">Rate</label>
+    <div class="rate">
+      <span id="rate-first">1 {{ first }} =</span>
+      <input type="text" id="rate-value" name="rate" value="{{ typed.rate if typed.rate_for == typed.currency }}" autocomplete="off" inputmode="decimal"
+        aria-labelledby="rate-label rate-first rate-second"{{ described("rate", "") }}>
+      <span id="rate-second">{{ second }}</span>
+    </div>
+    {{ below("rate", "") }}
+  </div>
+  {% endif %}
+</div>

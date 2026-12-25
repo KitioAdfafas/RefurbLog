@@ -1,0 +1,39 @@
+{# The parts of a form field. Import them with context, because they use typed and errors. #}
+{% macro described(name, hint) %}
+{%- if hint or errors[name] %} aria-describedby="{{ [name ~ '-hint' if hint, name ~ '-error' if errors[name]] | select | join(' ') }}"{% endif %}
+{%- if errors[name] %} aria-invalid="true"{% endif %}
+{%- endmacro %}
+
+{% macro below(name, hint) %}
+  {% if hint %}
+  <p class="hint" id="{{ name }}-hint">{{ hint }}</p>
+  {% endif %}
+  {% if errors[name] %}
+  <p class="error" id="{{ name }}-error">{{ errors[name] }}</p>
+  {% endif %}
+{% endmacro %}
+
+{# keys is the kind of keyboard a phone shows: numeric for whole numbers, decimal for amounts. #}
+{% macro text_field(name, label, hint="", keys="") %}
+<div class="field">
+  <label for="{{ name }}">{{ label }}</label>
+  <input type="text" id="{{ name }}" name="{{ name }}" value="{{ typed[name] }}" autocomplete="off"
+    {%- if keys %} inputmode="{{ keys }}"{% endif %}{{ described(name, hint) }}>
+  {{ below(name, hint) }}
+</div>
+{% endmacro %}
+
+{% macro pick_field(name, label, choices, empty="", class="") %}
+<div class="field {{ class }}">
+  <label for="{{ name }}">{{ label }}</label>
+  <select id="{{ name }}" name="{{ name }}"{{ described(name, "") }}>
+    {% if empty %}
+    <option value="">{{ empty }}</option>
+    {% endif %}
+    {% for code, text in choices.items() %}
+    <option value="{{ code }}"{{ " selected" if code == typed[name] }}>{{ text }}</option>
+    {% endfor %}
+  </select>
+  {{ below(name, "") }}
+</div>
+{% endmacro %}

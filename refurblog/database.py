@@ -48,3 +48,8 @@ def get_db() -> Session:
 def get_settings() -> Settings | None:
     """The settings, or None before the first start is done."""
     return get_db().get(Settings, 1)
+
+
+def home_currency() -> str:
+    """The currency that totals are shown in. Only for pages that need a login."""
+    return get_settings().home_currency

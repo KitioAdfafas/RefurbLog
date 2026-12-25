@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from refurblog.models import NOT_HERE_YET, PRICE_COLUMNS, Base, Device, Lot, NumberDay
 from refurblog.money import split_evenly
+from refurblog.rates import remember_rate
 
 
 def today() -> date:
@@ -30,6 +31,8 @@ def add_device(db: Session, values: dict, form_key: str) -> int:
         else:
             device.number = next_number(db, device.got_on)
         db.add(device)
+        if device.price_cents is not None:
+            remember_rate(db, device.currency, device.rate)
         db.flush()
         device_id = device.id  # After the commit this would be one more read, which could fail.
         db.commit()
@@ -53,11 +56,15 @@ def change_device(db: Session, device_id: int, values: dict) -> bool:
     device = db.get(Device, device_id)
     if device.lot_id is not None:
         values = {name: value for name, value in values.items() if name not in PRICE_COLUMNS}
+    old_rate = device.currency, device.rate
     set_values(device, values)
     try:
         if device.number is None and device.status not in NOT_HERE_YET:
             with db.no_autoflush:
                 device.number = next_number(db, device.got_on)
+        # An old device keeps its old rate, which must not become the last one again.
+        if device.currency is not None and (device.currency, device.rate) != old_rate:
+            remember_rate(db, device.currency, device.rate)
         db.commit()
     except IntegrityError:
         db.rollback()

@@ -49,6 +49,9 @@
   <dl>
     {{ detail("Type", TYPES[device.type]) }}
     {{ detail("Date you got it", device.got_on | day_text if device.got_on) }}
+    {% set bought_on = device.bought_on or device.got_on %}
+    {{ detail("Purchase date", bought_on | day_text if bought_on) }}
+    {{ detail("Price", device | price_text(home_currency())) }}
     {{ detail("Brand", device.brand) }}
     {{ detail("Model", device.model) }}
     {{ detail("Serial number or IMEI", device.serial) }}

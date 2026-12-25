@@ -6,6 +6,8 @@
   <meta name="theme-color" content="#E3EAEF">
   <title>{% block title %}{% endblock %} - RefurbLog</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}">
+  <meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false,"historyCacheSize":0}'>
+  <script src="{{ url_for('static', filename='htmx-2.0.11.min.js') }}" defer></script>
 </head>
 <body>
   <header>
