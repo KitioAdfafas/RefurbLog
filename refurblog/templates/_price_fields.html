@@ -1,7 +1,7 @@
-{# The price, its currency, and the rate if it is not the home currency. Uses typed and errors. #}
+{# The price, its currency, and the rate if it is not the home currency. Uses typed, errors and price_label. #}
 {% from "_field_macros.html" import described, below, text_field with context %}
 <div class="price">
-  {{ text_field("price", "Price", keys="decimal") }}
+  {{ text_field("price", price_label or "Price", keys="decimal") }}
   <div class="field">
     <label for="currency">Currency</label>
     {# Only the part with this id is used, so the login page never ends up inside the form. #}

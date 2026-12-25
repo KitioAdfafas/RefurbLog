@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% from "_field_macros.html" import described, below, text_field, pick_field with context %}
+{% block title %}Add lot{% endblock %}
+{% macro day_field(name, label, hint="") %}
+  <label for="{{ name }}">{{ label }}</label>
+  <input type="date" id="{{ name }}" name="{{ name }}" value="{{ typed[name] }}"{{ described(name, hint) }}>
+  {{ below(name, hint) }}
+{% endmacro %}
+{% block content %}
+<h1>Add lot</h1>
+{% include "_add_links.html" %}
+{% if errors %}
+<p class="notice">Not saved yet. Check the messages below.</p>
+{% endif %}
+<form class="card form" method="post" action="{{ address }}" autocomplete="off" novalidate>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="once" value="{{ once }}">
+  {# Enter uses the first button of a form. Without this one it would take out a device. #}
+  <button class="default" name="do" value="save" tabindex="-1" aria-hidden="true">Save lot</button>
+  {{ text_field("name", "Name") }}
+  {{ text_field("bought_from", "Where you bought it") }}
+  <div class="field">
+    {{ day_field("bought_on", "Purchase date") }}
+  </div>
+  {{ pick_field("status", "Status of the new devices", STATUSES) }}
+  <div class="field got-on">
+    {{ day_field("got_on", "Date you got them", "Decides the device numbers, which never change.") }}
+  </div>
+  <fieldset class="field"{{ described("mode", "") }}>
+    <legend>Price</legend>
+    <div class="choices">
+      {% for code, text in MODES.items() %}
+      <label><input type="radio" name="mode" value="{{ code }}"{{ " checked" if code == typed.mode }}>{{ text }}</label>
+      {% endfor %}
+    </div>
+    {{ below("mode", "") }}
+  </fieldset>
+  {% set price_label = "Total price" %}
+  {% include "_price_fields.html" %}
+  <details{{ " open" if typed.note or errors.note }}>
+    <summary>Note</summary>
+    <div class="field">
+      <textarea id="note" name="note" rows="4" aria-label="Note"{{ described("note", "") }}>
+{{ typed.note }}</textarea>
+      {{ below("note", "") }}
+    </div>
+  </details>
+  {% include "_lot_devices.html" %}
+  <button class="button" name="do" value="save">Save lot</button>
+</form>
+{% endblock %}

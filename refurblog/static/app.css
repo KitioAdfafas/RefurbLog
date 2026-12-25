@@ -190,6 +190,13 @@ form:has([name="type"]:is([value="phone"], [value="tablet"]):checked) .laptop-on
   display: none;
 }
 
+/* A lot has one total, or a price for every device. */
+form:has([name="mode"][value="each"]:checked) .total-only,
+form:has([name="mode"][value="each"]:checked) .field:has(> [name="price"]),
+form:not(:has([name="mode"][value="each"]:checked)) .each-only {
+  display: none;
+}
+
 /* The currency is beside the amount. */
 .price {
   display: grid;
@@ -220,7 +227,7 @@ form:has([name="type"]:is([value="phone"], [value="tablet"]):checked) .laptop-on
   grid-template-columns: repeat(auto-fit, minmax(94px, 1fr));
 }
 
-.choices label {
+.choices label, .choices a {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -230,6 +237,19 @@ form:has([name="type"]:is([value="phone"], [value="tablet"]):checked) .laptop-on
   border-radius: 8px;
   font-weight: 500;
   cursor: pointer;
+}
+
+/* One device or a whole lot. */
+.choices a {
+  justify-content: center;
+  background: var(--card);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.choices [aria-current] {
+  border-color: var(--blue);
+  box-shadow: inset 0 0 0 1px var(--blue);
 }
 
 .choices.three label {
@@ -323,6 +343,88 @@ summary::-webkit-details-marker {
   border: 1px solid var(--border);
 }
 
+/* Only for screen readers, and the button that Enter uses. Some browsers skip it if it is not displayed. */
+.unseen, .default {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* The devices of a lot that is being typed, and how its price is split. */
+#lot-devices {
+  display: grid;
+  gap: 16px;
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+  scroll-margin-top: 12px;
+}
+
+/* The answer to a button replaces the rows, so what is typed in the meantime would be gone. */
+#lot-devices:has(button.htmx-request) {
+  pointer-events: none;
+}
+
+.lot-device {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr);
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0 0 16px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.lot-device > :not(.field) {
+  grid-column: 1 / -1;
+}
+
+.lot-device ::placeholder {
+  color: var(--quiet);
+  opacity: 1;
+}
+
+.share {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+}
+
+.share label {
+  min-width: 44px;
+  font-weight: 600;
+}
+
+.bring {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+}
+
+.split {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.split dd {
+  text-align: right;
+}
+
+.split :nth-last-child(-n + 2):not(:first-child) {
+  font-weight: 600;
+}
+
+/* No gap in the form while there is nothing to split. */
+#split:not(:has(*)) {
+  display: none;
+}
+
 /* A number is not split at its dash. */
 .unbroken {
   white-space: nowrap;
@@ -383,6 +485,71 @@ dt {
 /* Keeps the line breaks of the note. */
 dd {
   white-space: pre-line;
+}
+
+/* A saved lot. */
+.lot {
+  gap: 20px;
+  max-width: 720px;
+}
+
+.lot-price {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 16px;
+  margin-top: 8px;
+}
+
+.lot-price strong {
+  font-size: 28px;
+  letter-spacing: -0.02em;
+}
+
+.in-lot {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.in-lot a {
+  display: grid;
+  grid-template: "square name amount" "square state number" / 13px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0 12px;
+  min-height: 62px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+  text-decoration: none;
+}
+
+.in-lot .square {
+  grid-area: square;
+}
+
+.in-lot strong {
+  grid-area: name;
+  font-weight: 600;
+}
+
+.in-lot .amount {
+  grid-area: amount;
+  text-align: right;
+}
+
+.in-lot .state, .in-lot .small-number {
+  color: var(--quiet);
+  font-size: 14px;
+}
+
+.in-lot .state {
+  grid-area: state;
+}
+
+.in-lot .small-number {
+  grid-area: number;
+  text-align: right;
 }
 
 /* The colored square of a status. */
@@ -532,7 +699,7 @@ dd {
 }
 
 @media (hover: hover) {
-  .row:not(.picked):hover {
+  .row:not(.picked):hover, .in-lot a:hover {
     background: #F0F5F9;
   }
 }

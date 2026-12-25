@@ -1,4 +1,4 @@
-{# The fields to add or edit a device. Uses typed, errors, unfolded and number. #}
+{# The fields to add or edit a device. Uses typed, errors, unfolded, number and lot. #}
 {% from "_field_macros.html" import described, below, text_field, pick_field with context %}
 
 <fieldset class="field"{{ described("type", "") }}>
@@ -25,6 +25,9 @@
 <details{{ " open" if unfolded or errors | select("in", FOLDED) | list }}>
   <summary>More details</summary>
   <div class="fields">
+    {% if lot %}
+    <p>Its price and purchase date come from <a href="{{ url_for('lots.show', lot_id=lot.id) }}">{{ lot.name }}</a>.</p>
+    {% else %}
     {% include "_price_fields.html" %}
     {% set bought_hint = "Leave it empty if it is the day you got it." %}
     <div class="field">
@@ -32,6 +35,7 @@
       <input type="date" id="bought_on" name="bought_on" value="{{ typed.bought_on }}"{{ described("bought_on", bought_hint) }}>
       {{ below("bought_on", bought_hint) }}
     </div>
+    {% endif %}
     {{ text_field("brand", "Brand") }}
     {{ text_field("serial", "Serial number or IMEI") }}
     {{ text_field("cpu", "CPU") }}

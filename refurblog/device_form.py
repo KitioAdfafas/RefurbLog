@@ -13,6 +13,7 @@ from refurblog.models import (
     STATUSES,
     TYPES,
     Device,
+    Lot,
 )
 from refurblog.money import money_text, rate_text
 from refurblog.typed import LONGEST_NOTE, Typed
@@ -68,21 +69,20 @@ def fields_of(device: Device, home: str) -> dict[str, str]:
     return {name: "" if value is None else str(value) for name, value in fields.items()}
 
 
-def read_device(form: Mapping[str, str], home: str, old_got_on: date | None = None) -> tuple[dict, dict]:
+def read_device(
+    form: Mapping[str, str], home: str, old_got_on: date | None = None, lot: Lot | None = None
+) -> tuple[dict, dict]:
     """The values to save, and a message for every field with a mistake.
 
     When there are messages, the values are not complete and must not be saved. `old_got_on` is the
-    saved date, which a device keeps when it goes back on its way.
+    saved date, which a device keeps when it goes back on its way. The price and purchase date of a
+    device in a lot come from the lot, so they are not among the values.
     """
     typed = Typed(form)
     values = {
         "type": typed.pick("type", TYPES, "Pick laptop, phone or tablet."),
         "model": typed.text("model"),
         "status": typed.pick("status", STATUSES, "Pick a status."),
-        "price_cents": typed.money("price"),
-        "currency": None,
-        "rate": None,
-        "bought_on": None,
         "brand": typed.text("brand"),
         "serial": typed.text("serial"),
         "cpu": typed.text("cpu"),
@@ -102,18 +102,32 @@ def read_device(form: Mapping[str, str], home: str, old_got_on: date | None = No
         values["drive_type"] = typed.pick("drive_type", DRIVE_TYPES)
     if values["status"] not in NOT_HERE_YET:
         values["got_on"] = typed.day("got_on")
+    if lot:
+        _check_arrival(typed, values.get("got_on"), lot.bought_on)
+    elif "price" in form or "bought_on" in form:  # Both are missing if it was in a lot when the page was opened.
+        values |= _read_price(typed, home, values.get("got_on", old_got_on))
+    if values["drive_type"] == "none" and values["drive_gb"]:
+        typed.errors["drive_gb"] = "Pick a drive type, or leave the size empty."
+    return values, typed.errors
+
+
+def _read_price(typed: Typed, home: str, got_on: date | None) -> dict:
+    """The price and the purchase date of a device that was bought on its own."""
+    values = {"price_cents": typed.money("price"), "currency": None, "rate": None, "bought_on": None}
     # Without a price there is nothing to convert, so the currency and the rate do not matter.
     if typed.text("price"):
         values["currency"] = typed.pick("currency", CURRENCIES, "Pick a currency.")
         values["rate"] = typed.rate("rate", values["currency"], home)
     if typed.text("bought_on"):
         values["bought_on"] = typed.day("bought_on", "Type the date you bought it.")
-        got_on = values.get("got_on", old_got_on)
         if "bought_on" not in typed.errors and got_on and values["bought_on"] > got_on:
             typed.errors["bought_on"] = "This is after the date you got it."
-    if values["drive_type"] == "none" and values["drive_gb"]:
-        typed.errors["drive_gb"] = "Pick a drive type, or leave the size empty."
-    return values, typed.errors
+    return values
+
+
+def _check_arrival(typed: Typed, got_on: date | None, bought_on: date | None) -> None:
+    if got_on and bought_on and got_on < bought_on:
+        typed.errors.setdefault("got_on", "This is before the purchase date.")
 
 
 def read_status(form: Mapping[str, str], device: Device) -> tuple[dict, dict]:
@@ -121,7 +135,6 @@ def read_status(form: Mapping[str, str], device: Device) -> tuple[dict, dict]:
     typed = Typed(form)
     values = {"status": typed.pick("status", STATUSES, "Pick a status.")}
     if device.number is None and values["status"] not in NOT_HERE_YET:
-        values["got_on"] = got_on = typed.day("got_on")
-        if got_on and device.bought_on and got_on < device.bought_on:
-            typed.errors.setdefault("got_on", "This is before the purchase date.")
+        values["got_on"] = typed.day("got_on")
+        _check_arrival(typed, values["got_on"], device.lot.bought_on if device.lot else device.bought_on)
     return values, typed.errors

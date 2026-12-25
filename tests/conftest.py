@@ -7,10 +7,11 @@ from threading import Barrier
 
 import pytest
 from sqlalchemy import func, select
+from werkzeug.datastructures import MultiDict
 
 from refurblog import create_app
 from refurblog.database import get_db, get_settings
-from refurblog.models import Device
+from refurblog.models import Device, Lot
 from refurblog.updates import MIGRATIONS
 
 PASSWORD = "a long password"
@@ -49,15 +50,37 @@ def add_device(client, **fields):
     return client.post("/devices/add", data=form | fields)
 
 
+def add_lot(client, models=('Dell 14"', 'Aspire 3 17"', "Latitude E5430", "Old Acer"), shares=None, **fields):
+    """Fill in the page for a new lot and save. Returns the answer. `shares` has one text per model."""
+    page = client.get("/lots/add")
+    form = {
+        "csrf_token": read_token(page),
+        "once": read_hidden(page, "once"),
+        "do": "save",
+        "name": "December laptops",
+        "bought_on": "2026-12-25",
+        "status": "arrived",
+        "got_on": "2026-12-25",
+        "mode": "total",
+        "price": "120",
+        "currency": "EUR",
+        "row_device": [""] * len(models),
+        "row_type": ["laptop"] * len(models),
+        "row_model": list(models),
+        "row_share": list(shares or [""] * len(models)),
+    }
+    return client.post("/lots/add", data=form | fields)
+
+
 class FormReader(HTMLParser):
     """Reads what a browser would send for the form with this address."""
 
     def __init__(self, address):
         super().__init__()
         self.address = address
-        self.fields = {}
+        self.fields = MultiDict()  # The rows of a lot use the same names again and again.
         self.inside = False
-        self.select = self.textarea = None
+        self.select = self.picked = self.textarea = None
 
     def handle_starttag(self, tag, attrs):
         attrs = dict(attrs)
@@ -66,33 +89,40 @@ class FormReader(HTMLParser):
         if not self.inside:
             return
         if tag == "input" and (attrs["type"] != "radio" or "checked" in attrs):
-            self.fields[attrs["name"]] = attrs["value"]
+            self.fields.add(attrs["name"], attrs["value"])
         elif tag == "select":
-            self.select = attrs["name"]
-        elif tag == "option" and ("selected" in attrs or self.select not in self.fields):
-            self.fields[self.select] = attrs["value"]
+            self.select, self.picked = attrs["name"], None
+        elif tag == "option" and ("selected" in attrs or self.picked is None):
+            self.picked = attrs["value"]
         elif tag == "textarea":
-            self.textarea = attrs["name"]
-            self.fields[self.textarea] = ""
+            self.textarea, self.text = attrs["name"], ""
 
     def handle_data(self, data):
         if self.textarea:
-            self.fields[self.textarea] += data
+            self.text += data
 
     def handle_endtag(self, tag):
         if tag == "form":
             self.inside = False
+        elif tag == "select" and self.select:
+            self.fields.add(self.select, self.picked)
+            self.select = None
         elif tag == "textarea" and self.textarea:
             # A browser leaves out the first line break and sends the others as two characters.
-            text = self.fields[self.textarea].removeprefix("\n")
-            self.fields[self.textarea] = text.replace("\n", "\r\n")
+            text = self.text.replace("\r\n", "\n").removeprefix("\n")
+            self.fields.add(self.textarea, text.replace("\n", "\r\n"))
             self.textarea = None
 
 
-def read_form(client, address):
+def fields_in(page, address):
+    """Everything a browser would send for the form on this page, also names that come more than once."""
     reader = FormReader(address)
-    reader.feed(client.get(address).text)
+    reader.feed(page.text)
     return reader.fields
+
+
+def read_form(client, address):
+    return fields_in(client.get(address), address).to_dict()
 
 
 def edit(client, device_id, **changes):
@@ -116,6 +146,11 @@ def saved(app, device_id=1):
 def count_devices(app):
     with app.app_context():
         return get_db().scalar(select(func.count()).select_from(Device))
+
+
+def count_lots(app):
+    with app.app_context():
+        return get_db().scalar(select(func.count()).select_from(Lot))
 
 
 def all_at_once(app, jobs):

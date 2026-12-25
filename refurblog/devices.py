@@ -1,9 +1,5 @@
 """The pages to add, show, change and delete a device."""
 
-import hashlib
-import json
-import secrets
-
 from flask import Blueprint, Flask, Response, abort, redirect, render_template, request, url_for
 
 from refurblog import device_text
@@ -11,6 +7,7 @@ from refurblog.database import get_db, home_currency
 from refurblog.device_form import FOLDED, fields_of, new_fields, read_device, read_status
 from refurblog.device_store import add_device, change_device, delete_device
 from refurblog.models import CONDITIONS, DRIVE_TYPES, GRADES, STATUSES, TYPES, Device
+from refurblog.once import form_key, new_key
 
 devices = Blueprint("devices", __name__, url_prefix="/devices")
 
@@ -27,6 +24,7 @@ def init_devices(app: Flask) -> None:
         device_text.drive_text,
         device_text.specs_line,
         device_text.price_text,
+        device_text.lot_price,
         device_text.day_text,
     ):
         app.add_template_filter(text)
@@ -48,7 +46,7 @@ def add():
     values, errors = read_device(request.form, home_currency())
     if errors:
         return _add_page(_typed(), errors), 422
-    return redirect(url_for("devices.show", device_id=add_device(get_db(), values, _form_key())))
+    return redirect(url_for("devices.show", device_id=add_device(get_db(), values, form_key())))
 
 
 @devices.get(DEVICE)
@@ -64,9 +62,14 @@ def edit(device_id: int):
     device = _device_or_404(device_id)
     if request.method != "POST":
         return _edit_page(device, fields_of(device, home_currency()), {})
-    values, errors = read_device(request.form, home_currency(), device.got_on)
+    values, errors = read_device(request.form, home_currency(), device.got_on, device.lot)
     if errors:
-        return _edit_page(device, _typed(), errors), 422
+        typed = _typed()
+        if "price" not in request.form and "bought_on" not in request.form:
+            # It was in a lot when the page was opened. Empty fields would now take its price away.
+            saved = fields_of(device, home_currency())
+            typed |= {name: saved[name] for name in ("price", "currency", "rate", "rate_for", "bought_on")}
+        return _edit_page(device, typed, errors), 422
     return _change(device_id, values)
 
 
@@ -131,21 +134,12 @@ def _edit_page(device: Device, typed: dict, errors: dict) -> str:
         errors=errors,
         unfolded=True,
         number=device.number,
+        lot=device.lot,
     )
 
 
 def _add_page(typed: dict, errors: dict) -> str:
     # The hidden value is new every time, also after a mistake, because nothing was saved yet.
     return render_template(
-        "device_add.html", typed=typed, errors=errors, once=secrets.token_hex(16)
+        "device_add.html", typed=typed, errors=errors, once=new_key()
     )
-
-
-def _form_key() -> str:
-    """The same for a form that was sent twice, and different for everything else."""
-    if not request.form.get("once"):
-        return secrets.token_hex(32)
-    sent = sorted(
-        (name, text) for name, text in request.form.items(multi=True) if name != "csrf_token"
-    )
-    return hashlib.sha256(json.dumps(sent).encode()).hexdigest()

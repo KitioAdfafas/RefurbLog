@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block title %}{{ lot.name }}{% endblock %}
+{% block content %}
+{% set home = home_currency() %}
+{% set price = lot | lot_price %}
+{% set unpriced = lot.devices | selectattr("price_cents", "none") | list | length %}
+<section class="card lot">
+  <div>
+    <h1>{{ lot.name }}</h1>
+    <p>Bought {{ lot.bought_on | day_text }}</p>
+    {% if price is none %}
+    <p class="hint">No price noted</p>
+    {% else %}
+    <p class="lot-price">
+      <strong>{{ price | money_text(lot.currency) }}</strong>
+      {% if lot.currency != home %}
+      <span>{{ to_home(price, lot.currency, lot.rate, home) | money_text(home) }}</span>
+      {% endif %}
+    </p>
+    {% if unpriced %}
+    <p class="hint">{{ unpriced }} device{{ "s" if unpriced > 1 }} without a price</p>
+    {% endif %}
+    {% endif %}
+  </div>
+  <ul class="in-lot">
+    {% for device in lot.devices %}
+    <li>
+      <a href="{{ url_for('devices.show', device_id=device.id) }}">
+        <i class="square status-{{ device.status }}"></i>
+        <strong>{{ device | device_name }}</strong>
+        <span class="amount">{{ device.price_cents | money_text(lot.currency) if device.price_cents is not none }}</span>
+        <span class="state">{{ STATUSES[device.status] }}</span>
+        <span class="small-number">{{ device.number or "" }}</span>
+      </a>
+    </li>
+    {% endfor %}
+  </ul>
+  <dl>
+    <dt>Where you bought it</dt>
+    <dd>{{ lot.bought_from or "Not noted" }}</dd>
+    <dt>Note</dt>
+    <dd>{{ lot.note or "Not noted" }}</dd>
+  </dl>
+</section>
+{% endblock %}

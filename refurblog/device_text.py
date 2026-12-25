@@ -2,8 +2,8 @@
 
 from datetime import date
 
-from refurblog.models import DRIVE_TYPES, Device
-from refurblog.money import money_text, to_home
+from refurblog.models import DRIVE_TYPES, Device, Lot
+from refurblog.money import home_shares, money_text, to_home
 
 
 def device_name(device: Device) -> str:
@@ -39,16 +39,32 @@ def specs_line(device: Device) -> str:
 
 
 def price_text(device: Device, home: str) -> str:
-    """The price, such as "30 EUR (1,845 MKD)". Empty if none is noted.
+    """The price or the share of the lot, such as "30 EUR (1,845 MKD)". Empty if none is noted.
 
     The second amount also shows a mistake in the rate.
     """
     if device.price_cents is None:
         return ""
-    price = money_text(device.price_cents, device.currency)
-    if device.currency == home:
+    lot = device.lot
+    currency = lot.currency if lot else device.currency
+    price = money_text(device.price_cents, currency)
+    if currency == home:
         return price
-    return f"{price} ({money_text(to_home(device.price_cents, device.currency, device.rate, home), home)})"
+    if lot:
+        # All shares together, so that they add up to what the lot costs in the home currency.
+        shares = home_shares([other.price_cents for other in lot.devices], currency, lot.rate, home)
+        cents = shares[lot.devices.index(device)]
+    else:
+        cents = to_home(device.price_cents, currency, device.rate, home)
+    return f"{price} ({money_text(cents, home)})"
+
+
+def lot_price(lot: Lot) -> int | None:
+    """What a lot costs, in cents of its currency. Without a total, these are the prices of its devices."""
+    if lot.total_cents is not None:
+        return lot.total_cents
+    prices = [device.price_cents for device in lot.devices if device.price_cents is not None]
+    return sum(prices) if prices else None
 
 
 def day_text(day: date) -> str:

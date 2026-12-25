@@ -49,9 +49,14 @@
   <dl>
     {{ detail("Type", TYPES[device.type]) }}
     {{ detail("Date you got it", device.got_on | day_text if device.got_on) }}
-    {% set bought_on = device.bought_on or device.got_on %}
+    {% set lot = device.lot %}
+    {% set bought_on = lot.bought_on if lot else device.bought_on or device.got_on %}
     {{ detail("Purchase date", bought_on | day_text if bought_on) }}
-    {{ detail("Price", device | price_text(home_currency())) }}
+    {% if lot %}
+    <dt>Lot</dt>
+    <dd><a href="{{ url_for('lots.show', lot_id=lot.id) }}">{{ lot.name }}</a></dd>
+    {% endif %}
+    {{ detail("Share of the lot" if lot and lot.total_cents is not none else "Price", device | price_text(home_currency())) }}
     {{ detail("Brand", device.brand) }}
     {{ detail("Model", device.model) }}
     {{ detail("Serial number or IMEI", device.serial) }}

@@ -1,0 +1,87 @@
+{# The rows of a lot and how its price is split. The buttons here load only this part again.
+   Without JavaScript they load the whole page. Uses rows, errors, picked, single_devices, split and address. #}
+{% from "_field_macros.html" import described, below with context %}
+{% macro row_button(do, text, label="") %}
+<button class="button quiet" id="{{ do }}" name="do" value="{{ do }}" formaction="{{ address }}{{ '#lot-devices' if do != 'row' }}"
+  hx-post="{{ address }}" hx-target="#lot-devices" hx-select="#lot-devices" hx-swap="outerHTML"
+  {%- if label %} aria-label="{{ label }}"{% endif %}>{{ text }}</button>
+{% endmacro %}
+<div id="lot-devices">
+  <h2>Devices</h2>
+  {% for row in rows %}
+  {% set place = loop.index0 %}
+  {% set model, share = "row_model-" ~ place, "row_share-" ~ place %}
+  <fieldset class="lot-device">
+    <legend class="unseen">Device {{ loop.index }}</legend>
+    <input type="hidden" name="row_device" value="{{ row.device_id or '' }}">
+    {% if row.device_id %}
+    <input type="hidden" name="row_type" value="{{ row.type }}">
+    <input type="hidden" name="row_model" value="{{ row.model }}">
+    <p class="name"><strong>{{ row.model }}</strong></p>
+    {% else %}
+    <div class="field">
+      <select name="row_type" aria-label="Type"{{ described("row_type-" ~ place, "") }}>
+        {% for code, text in TYPES.items() %}
+        <option value="{{ code }}"{{ " selected" if code == row.type }}>{{ text }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <input type="text" id="{{ model }}" name="row_model" value="{{ row.model }}" autocomplete="off" placeholder="Model" aria-label="Model"
+        {{- described(model, "") }}{{ " autofocus" if focus_last and loop.last }}>
+    </div>
+    {% endif %}
+    {{ below("row_type-" ~ place, "") }}
+    {{ below(model, "") }}
+    <div class="share">
+      <label for="{{ share }}"><span class="total-only">Share</span><span class="each-only">Price</span></label>
+      <div class="field">
+        <input type="text" id="{{ share }}" name="row_share" value="{{ row.share }}" autocomplete="off" inputmode="decimal"{{ described(share, "") }}>
+      </div>
+      {{ row_button("take-" ~ place, "Take out", "Take out " ~ (row.model or "device " ~ loop.index)) }}
+    </div>
+    {{ below(share, "") }}
+  </fieldset>
+  {% endfor %}
+  {{ below("devices", "") }}
+  {{ row_button("row", "Add another device") }}
+  {% if single_devices %}
+  {% set bring_hint = "It gets the purchase date of the lot. Its share replaces the price it has now." %}
+  <div class="field">
+    <label for="bring-device">Device you already have</label>
+    <div class="bring">
+      <select id="bring-device" name="bring"{{ described("bring", bring_hint) }}>
+        <option value="">Pick one</option>
+        {% for device in single_devices %}
+        <option value="{{ device.id }}"{{ " selected" if device.id | string == picked }}>{{ device | device_name }}{% if device.number %} ({{ device.number }}){% endif %}</option>
+        {% endfor %}
+      </select>
+      {{ row_button("bring", "Put in") }}
+    </div>
+    {{ below("bring", bring_hint) }}
+  </div>
+  {% endif %}
+  <section id="split" aria-live="polite" hx-post="{{ address }}" hx-vals='{"do":"show"}' hx-trigger="input delay:300ms from:closest form" hx-include="closest form"
+    hx-select="#split" hx-swap="outerHTML">
+    {% if split.total is not none or split.shares | map(attribute=1) | reject("none") | list %}
+    {% set currency = typed.currency if typed.currency in CURRENCIES else home_currency() %}
+    <dl class="split">
+      {% for name, share in split.shares %}
+      <dt>{{ name }}</dt>
+      <dd>{{ share | money_text(currency) if share is not none else "No price" if typed.mode == "each" }}</dd>
+      {% endfor %}
+      {% if split.total is not none %}
+      <dt>Total</dt>
+      <dd>{{ split.total | money_text(currency) }}</dd>
+      {% endif %}
+    </dl>
+    {% endif %}
+    {% if errors.shares %}
+    {{ below("shares", "") }}
+    {% elif split.left > 0 %}
+    <p class="hint">{{ split.left | money_text(currency) }} is left to split.</p>
+    {% elif split.left < 0 %}
+    <p class="hint">{{ -split.left | money_text(currency) }} too much.</p>
+    {% endif %}
+  </section>
+</div>
