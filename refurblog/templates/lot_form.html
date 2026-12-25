@@ -1,20 +1,30 @@
 {% extends "base.html" %}
 {% from "_field_macros.html" import described, below, text_field, pick_field with context %}
-{% block title %}Add lot{% endblock %}
+{% set title = "Edit " ~ lot.name if lot else "Add lot" %}
+{% block title %}{{ title }}{% endblock %}
 {% macro day_field(name, label, hint="") %}
   <label for="{{ name }}">{{ label }}</label>
   <input type="date" id="{{ name }}" name="{{ name }}" value="{{ typed[name] }}"{{ described(name, hint) }}>
   {{ below(name, hint) }}
 {% endmacro %}
 {% block content %}
-<h1>Add lot</h1>
+<h1>{{ title }}</h1>
+{% if not lot %}
 {% include "_add_links.html" %}
+{% endif %}
 {% if errors %}
 <p class="notice">Not saved yet. Check the messages below.</p>
 {% endif %}
 <form class="card form" method="post" action="{{ address }}" autocomplete="off" novalidate>
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <input type="hidden" name="once" value="{{ once }}">
+  {% if lot %}
+  {# The lot when this page was opened, to notice changes in another tab and to show what is taken out. #}
+  <input type="hidden" name="seen" value="{{ seen }}">
+  {% endif %}
+  {% for id in was_in %}
+  <input type="hidden" name="was_in" value="{{ id }}">
+  {% endfor %}
   {# Enter uses the first button of a form. Without this one it would take out a device. #}
   <button class="default" name="do" value="save" tabindex="-1" aria-hidden="true">Save lot</button>
   {{ text_field("name", "Name") }}
@@ -22,8 +32,8 @@
   <div class="field">
     {{ day_field("bought_on", "Purchase date") }}
   </div>
-  {{ pick_field("status", "Status of the new devices", STATUSES) }}
-  <div class="field got-on">
+  {{ pick_field("status", "Status of the new devices", STATUSES, class="new-only") }}
+  <div class="field new-only got-on">
     {{ day_field("got_on", "Date you got them", "Decides the device numbers, which never change.") }}
   </div>
   <fieldset class="field"{{ described("mode", "") }}>
@@ -48,4 +58,7 @@
   {% include "_lot_devices.html" %}
   <button class="button" name="do" value="save">Save lot</button>
 </form>
+{% if lot %}
+<a class="button quiet delete" href="{{ url_for('lots.delete', lot_id=lot.id) }}">Delete lot</a>
+{% endif %}
 {% endblock %}

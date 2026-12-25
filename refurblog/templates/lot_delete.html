@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Delete {{ lot.name }}{% endblock %}
+{% block content %}
+{% set count = lot.devices | length %}
+{% set price = "" if lot | lot_price is none else "its share as its price" if lot.total_cents is not none else "its price" %}
+<form class="card form" method="post" action="{{ url_for('lots.delete', lot_id=lot.id) }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <h1>Delete {{ lot.name }}?</h1>
+  <p>Its {{ count ~ " devices stay" if count > 1 else "device stays" }} in your list
+    {%- if price %}, {{ "each " if count > 1 }}with {{ price }}{% endif %}.</p>
+  <p>This cannot be undone.</p>
+  <button class="button">Delete lot</button>
+  <a class="button quiet" href="{{ url_for('lots.show', lot_id=lot.id) }}">Keep it</a>
+</form>
+{% endblock %}

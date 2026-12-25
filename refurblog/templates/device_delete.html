@@ -5,6 +5,17 @@
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <h1>Delete {{ device | device_name }}{% if device.number %} <span class="unbroken">({{ device.number }})?</span>{% else %}?{% endif %}</h1>
   <p>This cannot be undone.{% if device.number %} Its number will not be used again.{% endif %}</p>
+  {% set lot, price = device.lot, device.price_cents %}
+  {% if lot %}
+  {% set others = lot.devices | length - 1 %}
+  {% if not others %}
+  <p>It is the last device in {{ lot.name }}, so the lot is deleted too.</p>
+  {% elif price and lot.total_cents is not none %}
+  <p>Its share of {{ price | money_text(lot.currency) }} goes to the other {{ others ~ " devices" if others > 1 else "device" }} in {{ lot.name }}.</p>
+  {% elif price %}
+  <p>{{ lot.name }} then costs {{ price | money_text(lot.currency) }} less.</p>
+  {% endif %}
+  {% endif %}
   <button class="button">Delete for good</button>
   <a class="button quiet" href="{{ url_for('devices.show', device_id=device.id) }}">Keep it</a>
 </form>

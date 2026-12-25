@@ -7,7 +7,7 @@ from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 
 from refurblog.device_store import add_device, change_device, delete_device
-from refurblog.lot_store import LotChanged, LotDevice, add_lot, change_lot, delete_lot
+from refurblog.lot_store import LotChanged, LotDevice, add_lot, change_lot, delete_lot, lot_state
 from refurblog.models import Base, Device, Lot
 from refurblog.rates import last_rate
 
@@ -32,9 +32,12 @@ def add(db, *shares, devices=None, status="arrived", key=None, **values):
     return db.get(Lot, add_lot(db, lot_values(**values), devices, status, GOT, key or secrets.token_hex(16)))
 
 
-def change(db, lot_id, devices, taken=(), status="arrived", key=None, **values):
+def change(db, lot_id, devices, seen=None, status="arrived", key=None, **values):
+    """Change a lot. Without `seen` the page was opened just before."""
     key = key or secrets.token_hex(16)
-    return change_lot(db, lot_id, lot_values(**values), devices, set(taken), status, GOT, key)
+    lot = db.get(Lot, lot_id)
+    seen = seen or (lot_state(lot) if lot else "")
+    return change_lot(db, lot_id, lot_values(**values), devices, seen, status, GOT, key)
 
 
 def add_single(db, **values):
@@ -195,10 +198,29 @@ def test_taken_out_device_becomes_single(db):
     lot = add(db, 6000, 6000)
     first, second = lot.devices
     new_day = date(2026, 12, 19)
-    assert change(db, lot.id, [LotDevice(first.id, 12000)], taken=[second.id], bought_on=new_day)
+    assert change(db, lot.id, [LotDevice(first.id, 12000)], bought_on=new_day)
     assert (second.lot_id, second.number) == (None, "20261224-02")
     assert price_of(second) == (None, None, None, new_day)
     assert (lot.bought_on, shares_of(lot)) == (new_day, [12000])
+
+
+@pytest.mark.parametrize(("new_day", "kept"), [(GOT, GOT), (date(2026, 12, 25), BOUGHT)])
+def test_taken_out_device_was_never_bought_after_it_came(db, new_day, kept):
+    lot = add(db, 6000, 6000)
+    first, second = lot.devices
+    db.execute(text("UPDATE devices SET got_on = :day WHERE id = 1"), {"day": new_day})
+    assert change(db, lot.id, [LotDevice(first.id, 12000)], bought_on=new_day)
+    assert (second.got_on, second.bought_on) == (GOT, kept)
+
+
+def test_device_that_another_tab_took_out_does_not_come_back(db):
+    lot = add(db, 6000, 6000)
+    seen, rows = lot_state(lot), saved_rows(lot)
+    assert change(db, lot.id, [LotDevice(rows[0].device_id, 12000)])
+    before = everything(db)
+    with pytest.raises(LotChanged):
+        change(db, lot.id, rows, seen=seen, name="Other")
+    assert everything(db) == before
 
 
 def test_device_you_already_have_joins_the_lot(db):
@@ -230,18 +252,19 @@ def test_new_row_is_added_once_at_the_same_moment(app, db):
 
 def test_taking_out_twice_is_fine(db):
     lot = add(db, 6000, 6000)
-    first, second = [device.id for device in lot.devices]
+    seen, first = lot_state(lot), lot.devices[0].id
     for _ in range(2):
-        assert change(db, lot.id, [LotDevice(first, 12000)], taken=[second], key="same")
+        assert change(db, lot.id, [LotDevice(first, 12000)], seen=seen, key="same")
     assert shares_of(lot) == [12000]
 
 
 def test_device_added_in_another_tab_is_not_lost(db):
     lot = add(db, 6000, 6000)
-    first, _ = lot.devices
+    seen, rows = lot_state(lot), saved_rows(lot)
+    assert change(db, lot.id, [*rows, *new_rows(0)])
     before = everything(db)
     with pytest.raises(LotChanged):
-        change(db, lot.id, [LotDevice(first.id, 12000), *new_rows(0)], name="Other")
+        change(db, lot.id, rows, seen=seen)
     assert everything(db) == before
 
 
@@ -255,12 +278,6 @@ def test_device_that_is_gone_or_in_another_lot(db):
         with pytest.raises(LotChanged):
             change(db, lot.id, [LotDevice(first, 6000), *new_rows(0), LotDevice(missing, 6000)], name="Other")
         assert everything(db) == before
-
-
-def test_taken_out_device_of_another_lot_stays_there(db):
-    lot, other = add(db, 12000), add(db, 12000)
-    assert change(db, lot.id, saved_rows(lot), taken=[other.devices[0].id])
-    assert shares_of(other) == [12000]
 
 
 def test_change_of_a_deleted_lot(db):
@@ -277,8 +294,8 @@ def test_wrong_changes_change_nothing(db):
     rows = saved_rows(lot)
     before = everything(db)
     for problem, devices, wrong in (
-        (ValueError, rows[:1], {"taken": [rows[1].device_id]}),
-        (ValueError, [], {"taken": [row.device_id for row in rows], "total_cents": None}),
+        (ValueError, rows[:1], {}),
+        (ValueError, [], {"total_cents": None}),
         (ValueError, [*rows, rows[0]], {"total_cents": 18000}),
         (IntegrityError, [*rows, *new_rows(0)], {"status": "lost"}),
         (IntegrityError, rows, {"currency": "XXX"}),

@@ -2,7 +2,7 @@ import re
 from datetime import date, timedelta
 
 import pytest
-from conftest import add_device, change_status, count_devices, edit, first_start, read_form, saved
+from conftest import add_device, change_status, count_devices, edit, first_start, read_form, saved, shown
 
 from refurblog.device_form import FOLDED, new_fields
 from refurblog.device_store import today
@@ -23,12 +23,6 @@ def denar_owner(client):
 def price_of(app, device_id=1):
     device = saved(app, device_id)
     return tuple(device[name] for name in PRICE_COLUMNS)
-
-
-def shown(client, label, device_id=1):
-    """What the device page says beside this label."""
-    page = client.get(f"/devices/{device_id}").text
-    return re.search(rf"<dt>{label}</dt>\s*<dd>([^<]*)</dd>", page)[1]
 
 
 def rate_field(client, currency):

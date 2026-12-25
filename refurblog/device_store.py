@@ -12,7 +12,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from refurblog.models import NOT_HERE_YET, PRICE_COLUMNS, Base, Device, Lot, NumberDay
-from refurblog.money import split_evenly
+from refurblog.money import is_even, split_evenly
 from refurblog.rates import remember_rate
 
 
@@ -112,8 +112,7 @@ def _hand_on_share(lot: Lot, device: Device) -> None:
     others = [other for other in lot.devices if other is not device]
     if lot.total_cents is None or not others:
         return
-    shares = [other.price_cents for other in lot.devices]
-    if sorted(shares) == sorted(split_evenly(lot.total_cents, len(shares))):
+    if is_even(lot.total_cents, [other.price_cents for other in lot.devices]):
         for other, share in zip(others, split_evenly(lot.total_cents, len(others))):
             other.price_cents = share
     else:

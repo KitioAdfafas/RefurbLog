@@ -4,6 +4,8 @@ A lot and its devices are saved in one go or not at all. As in device_store, eve
 the read that is still open and then starts with a write.
 """
 
+import hashlib
+import json
 from dataclasses import dataclass
 from datetime import date
 
@@ -64,12 +66,15 @@ def change_lot(
     lot_id: int,
     values: dict,
     devices: list[LotDevice],
-    taken: set[int],
+    seen: str,
     status: str,
     got_on: date | None,
     form_key: str,
 ) -> bool:
-    """Change a lot. `taken` are the devices to take out. Returns False if the lot is gone."""
+    """Change a lot. Returns False if it is gone.
+
+    `seen` is the lot_state when its page was opened. Devices that are not listed any more are taken out.
+    """
     _check(values, devices)
     if not start_change(db, Lot, lot_id):
         return False
@@ -78,15 +83,20 @@ def change_lot(
             db.rollback()  # The same form was sent twice.
             return True
         lot = db.get(Lot, lot_id)
-        old_rate = lot.currency, lot.rate
+        if lot_state(lot) != seen:
+            if not _is_saved(lot, values, devices):
+                raise LotChanged
+            db.rollback()  # The same form was sent twice here too.
+            return True
+        old_rate, old_day = (lot.currency, lot.rate), lot.bought_on
         set_values(lot, values)
         listed = {device.device_id for device in devices}
         for device in lot.devices:
             if device.id in listed:
                 continue
-            if device.id not in taken:
-                raise LotChanged
             _make_single(device, lot, None)
+            if device.got_on and device.got_on < lot.bought_on:
+                device.bought_on = old_day  # The new date is for the others. It got here before that.
         _save_devices(db, lot, devices, status, got_on, form_key)
         if _has_price(lot, devices) and (lot.currency, lot.rate) != old_rate:
             remember_rate(db, lot.currency, lot.rate)
@@ -107,6 +117,21 @@ def delete_lot(db: Session, lot_id: int) -> None:
     db.flush()
     db.execute(delete(Lot).where(Lot.id == lot_id))
     db.commit()
+
+
+def lot_state(lot: Lot) -> str:
+    """The same as long as nothing on the Edit page of this lot has changed."""
+    state = [lot.name, lot.bought_from, lot.bought_on.isoformat(), lot.total_cents, lot.currency, lot.rate, lot.note]
+    state += [(device.id, device.price_cents) for device in lot.devices]
+    return hashlib.sha256(json.dumps(state).encode()).hexdigest()
+
+
+def _is_saved(lot: Lot, values: dict, devices: list[LotDevice]) -> bool:
+    """If the lot already is exactly what this form wants to save."""
+    listed = {device.device_id: device.price_cents for device in devices}
+    return listed == {device.id: device.price_cents for device in lot.devices} and all(
+        getattr(lot, name) == value for name, value in values.items()
+    )
 
 
 def _check(values: dict, devices: list[LotDevice]) -> None:

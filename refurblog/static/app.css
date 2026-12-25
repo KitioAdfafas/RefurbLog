@@ -190,6 +190,11 @@ form:has([name="type"]:is([value="phone"], [value="tablet"]):checked) .laptop-on
   display: none;
 }
 
+/* Saved devices of a lot have their own status and date already. */
+form:has(#lot-devices):not(:has(select[name="row_type"])) .new-only {
+  display: none;
+}
+
 /* A lot has one total, or a price for every device. */
 form:has([name="mode"][value="each"]:checked) .total-only,
 form:has([name="mode"][value="each"]:checked) .field:has(> [name="price"]),

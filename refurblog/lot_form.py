@@ -9,8 +9,8 @@ from werkzeug.exceptions import BadRequest
 from refurblog.device_store import today
 from refurblog.device_text import device_name
 from refurblog.lot_store import LotDevice
-from refurblog.models import CURRENCIES, NOT_HERE_YET, STATUSES, TYPES, Device
-from refurblog.money import RATE_ONE, SharesDoNotFit, fill_shares, money_text, read_money
+from refurblog.models import CURRENCIES, NOT_HERE_YET, STATUSES, TYPES, Device, Lot
+from refurblog.money import RATE_ONE, SharesDoNotFit, fill_shares, is_even, money_text, rate_text, read_money
 from refurblog.typed import LONGEST_NOTE, Typed
 
 MODES = {"total": "One total", "each": "Per device"}
@@ -58,6 +58,47 @@ def new_lot(home: str) -> dict[str, str]:
     }
 
 
+def lot_fields(lot: Lot) -> dict[str, str]:
+    """What each field starts with when a lot is edited."""
+    each = lot.total_cents is None and any(device.price_cents is not None for device in lot.devices)
+    return new_lot(lot.currency) | {
+        "name": lot.name,
+        "bought_from": lot.bought_from,
+        "bought_on": lot.bought_on.isoformat(),
+        "mode": "each" if each else "total",
+        "price": "" if lot.total_cents is None else money_text(lot.total_cents),
+        "rate": rate_text(lot.rate),
+        "rate_for": lot.currency,
+        "note": lot.note,
+    }
+
+
+def rows_of(lot: Lot) -> list[Row]:
+    """The devices of a lot. Even shares are empty, so that they follow the total."""
+    devices = list(lot.devices)
+    even = lot.total_cents is not None and is_even(lot.total_cents, [device.price_cents for device in devices])
+    if even:
+        # The leftover cents go to the last one again, so saving without a change changes nothing.
+        devices.sort(key=lambda device: device.price_cents)
+    return [
+        Row(
+            device.id,
+            device.type,
+            device_name(device),
+            "" if even or device.price_cents is None else money_text(device.price_cents),
+        )
+        for device in devices
+    ]
+
+
+def read_was_in(form: MultiDict) -> set[int]:
+    """The devices that the lot had when its Edit page was opened."""
+    ids = [read_id(text) for text in form.getlist("was_in")]
+    if None in ids:
+        raise BadRequest
+    return set(ids)
+
+
 def read_rows(form: MultiDict) -> list[Row]:
     """The rows as they were typed, also the empty ones."""
     columns = [form.getlist(f"row_{name}") for name in ("device", "type", "model", "share")]
@@ -72,17 +113,23 @@ def read_id(text: str) -> int | None:
     return int(text) if re.fullmatch("[0-9]{1,18}", text) else None
 
 
-def change_rows(rows: list[Row], do: str, brought: Device | None) -> list[Row]:
+def row_for(device: Device) -> Row:
+    """The row of a device you already have. One that is only taken out for now gets its share back."""
+    if device.lot is None:
+        return Row(device.id, device.type, device_name(device))
+    return next(row for row in rows_of(device.lot) if row.device_id == device.id)
+
+
+def change_rows(rows: list[Row], do: str, brought: Row | None) -> list[Row]:
     """The rows after one of the buttons: a new row, one less, or a device you already have."""
     if do == "row" and len(rows) < MOST_ROWS:
         return [*rows, Row(type=rows[-1].type if rows else "laptop")]
     if take := re.fullmatch("take-([0-9]{1,3})", do):
         return [row for place, row in enumerate(rows) if place != int(take[1])]
-    if do == "bring" and brought and brought.id not in [row.device_id for row in rows]:
-        new = Row(brought.id, brought.type, device_name(brought))
+    if do == "bring" and brought and brought.device_id not in [row.device_id for row in rows]:
         place = next((place for place, row in enumerate(rows) if row.empty), len(rows))
         if place < MOST_ROWS:
-            return [*rows[:place], new, *rows[place + 1 :]]
+            return [*rows[:place], brought, *rows[place + 1 :]]
     return rows
 
 
@@ -91,8 +138,9 @@ def read_lot(
 ) -> tuple[dict, list[LotDevice], dict[str, str]]:
     """The values to save, the devices, and a message for every field with a mistake.
 
-    The values also have the status and the date for new devices. When there are messages, nothing
-    may be saved. A message about a row has its place in the name, such as "row_model-0".
+    The values also have the status and the date for new devices, or None if there are none. When
+    there are messages, nothing may be saved. A message about a row has its place in the name, such
+    as "row_model-0".
     `known` has the devices you already have.
     """
     rows = {place: row for place, row in enumerate(read_rows(form)) if not row.empty}
@@ -106,13 +154,16 @@ def read_lot(
         "bought_from": typed.text("bought_from"),
         "bought_on": typed.day("bought_on", "Type the date you bought it."),
         "note": typed.text("note", LONGEST_NOTE),
-        "status": typed.pick("status", STATUSES, "Pick a status."),
+        "status": None,
         "got_on": None,
     }
     if not values["name"]:
         typed.errors.setdefault("name", "Type a name for the lot.")
-    # The page hides the date when it does not matter, so a mistake there would be a riddle.
-    if values["status"] not in NOT_HERE_YET:
+    # The page hides these two when they do not matter, so a mistake there would be a riddle.
+    has_new = any(row.device_id is None for row in rows.values())
+    if has_new:
+        values["status"] = typed.pick("status", STATUSES, "Pick a status.")
+    if has_new and values["status"] not in NOT_HERE_YET:
         values["got_on"] = typed.day("got_on", "Type the date you got them.")
         if values["got_on"] and values["bought_on"] and values["bought_on"] > values["got_on"]:
             typed.errors.setdefault("bought_on", "This is after the date you got them.")
@@ -134,8 +185,10 @@ def read_lot(
         if device and device.got_on and values["bought_on"] and device.got_on < values["bought_on"]:
             typed.errors.setdefault(name, "You got this device before the purchase date of the lot.")
         no_price = share is None and values["total_cents"] is None and "price" not in typed.errors
-        if no_price and device and device.lot_id is None and device.price_cents is not None:
-            price = money_text(device.price_cents, device.currency)
+        # Even shares are empty on the page, so they would be gone without a word too.
+        had_share = device and device.lot and device.lot.total_cents is not None and form.get("mode") == "each"
+        if no_price and device and device.price_cents is not None and (device.lot is None or had_share):
+            price = money_text(device.price_cents, (device.lot or device).currency)
             typed.errors.setdefault(f"row_share-{place}", f"Its price of {price} would be lost. Type a price.")
         devices.append(LotDevice(row.device_id, share))
     if not devices:

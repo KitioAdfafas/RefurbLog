@@ -1,5 +1,5 @@
 {# The rows of a lot and how its price is split. The buttons here load only this part again.
-   Without JavaScript they load the whole page. Uses rows, errors, picked, single_devices, split and address. #}
+   Without JavaScript they load the whole page. Uses rows, errors, picked, taken, free_devices, split and address. #}
 {% from "_field_macros.html" import described, below with context %}
 {% macro row_button(do, text, label="") %}
 <button class="button quiet" id="{{ do }}" name="do" value="{{ do }}" formaction="{{ address }}{{ '#lot-devices' if do != 'row' }}"
@@ -43,16 +43,22 @@
     {{ below(share, "") }}
   </fieldset>
   {% endfor %}
+  {% if rows | selectattr("share") | list and not rows | rejectattr("empty") | rejectattr("share") | list %}
+  <p class="hint total-only">Empty a share to split the rest evenly.</p>
+  {% endif %}
+  {% for device in taken %}
+  <p class="hint">{{ device | device_name }} stays in your list, but without a price.</p>
+  {% endfor %}
   {{ below("devices", "") }}
   {{ row_button("row", "Add another device") }}
-  {% if single_devices %}
+  {% if free_devices %}
   {% set bring_hint = "It gets the purchase date of the lot. Its share replaces the price it has now." %}
   <div class="field">
     <label for="bring-device">Device you already have</label>
     <div class="bring">
       <select id="bring-device" name="bring"{{ described("bring", bring_hint) }}>
         <option value="">Pick one</option>
-        {% for device in single_devices %}
+        {% for device in free_devices %}
         <option value="{{ device.id }}"{{ " selected" if device.id | string == picked }}>{{ device | device_name }}{% if device.number %} ({{ device.number }}){% endif %}</option>
         {% endfor %}
       </select>

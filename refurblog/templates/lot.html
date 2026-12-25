@@ -41,5 +41,6 @@
     <dt>Note</dt>
     <dd>{{ lot.note or "Not noted" }}</dd>
   </dl>
+  <a class="button quiet" href="{{ url_for('lots.edit', lot_id=lot.id) }}">Edit</a>
 </section>
 {% endblock %}

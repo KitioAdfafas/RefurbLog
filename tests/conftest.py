@@ -143,6 +143,31 @@ def saved(app, device_id=1):
         return {column.name: getattr(device, column.name) for column in Device.__table__.columns}
 
 
+def saved_lot(app, lot_id=1):
+    with app.app_context():
+        lot = get_db().get(Lot, lot_id)
+        return {column.name: getattr(lot, column.name) for column in Lot.__table__.columns}
+
+
+def shares(app):
+    """The saved share of every device in the first lot, in cents."""
+    with app.app_context():
+        return [device.price_cents for device in get_db().get(Lot, 1).devices]
+
+
+def words(page):
+    """The text of a page, as someone reads it."""
+    text = re.sub(r"<[^>]*>", " ", page.text.split("<main>")[1])
+    return " ".join(text.split()).replace("&#34;", '"')
+
+
+def shown(client, label, device_id=1):
+    """What the device page says beside this label, without the tags."""
+    page = client.get(f"/devices/{device_id}").text
+    found = re.search(rf"<dt>{label}</dt>\s*<dd>(.*?)</dd>", page)
+    return found and re.sub(r"<[^>]*>", "", found[1])
+
+
 def count_devices(app):
     with app.app_context():
         return get_db().scalar(select(func.count()).select_from(Device))

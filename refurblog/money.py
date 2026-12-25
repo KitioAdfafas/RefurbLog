@@ -95,6 +95,11 @@ def split_evenly(cents: int, count: int) -> list[int]:
     return [share] * (count - 1) + [share + left]
 
 
+def is_even(total: int, shares: list[int]) -> bool:
+    """If these are the shares of an even split. The leftover cents can be at any place."""
+    return sorted(shares) == sorted(split_evenly(total, len(shares)))
+
+
 def fill_shares(total: int, typed: list[int | None]) -> list[int]:
     """The typed shares, with what is left of the total split evenly over the empty ones."""
     left = total - sum(share for share in typed if share is not None)

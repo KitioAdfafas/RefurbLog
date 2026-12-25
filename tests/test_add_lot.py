@@ -13,6 +13,10 @@ from conftest import (
     first_start,
     read_form,
     saved,
+    saved_lot,
+    shares,
+    shown,
+    words,
 )
 from markupsafe import escape
 from werkzeug.datastructures import MultiDict
@@ -21,27 +25,8 @@ from refurblog.database import get_db
 from refurblog.device_store import today
 from refurblog.lot_form import MOST_ROWS, Row, change_rows, preview, read_rows
 from refurblog.lot_store import delete_lot
-from refurblog.models import Lot
 
 EACH = {"mode": "each", "price": ""}
-
-
-def saved_lot(app, lot_id=1):
-    with app.app_context():
-        lot = get_db().get(Lot, lot_id)
-        return {column.name: getattr(lot, column.name) for column in Lot.__table__.columns}
-
-
-def shares(app):
-    """The saved share of every device in the first lot, in cents."""
-    with app.app_context():
-        return [device.price_cents for device in get_db().get(Lot, 1).devices]
-
-
-def words(page):
-    """The text of a page, as someone reads it."""
-    text = re.sub(r"<[^>]*>", " ", page.text.split("<main>")[1])
-    return " ".join(text.split()).replace("&#34;", '"')
 
 
 def rows_in(page):
@@ -586,13 +571,6 @@ def test_names_show_as_typed(owner):
         assert str(escape(name)) in text and str(escape(model)) in text
         assert not re.search(r"<b>|<i>|<u>", text)
     assert rows_in(form)[0][2] == model
-
-
-def shown(client, label, device_id=1):
-    """What the device page says beside this label, without the tags."""
-    page = client.get(f"/devices/{device_id}").text
-    found = re.search(rf"<dt>{label}</dt>\s*<dd>(.*?)</dd>", page)
-    return found and re.sub(r"<[^>]*>", "", found[1])
 
 
 def test_device_page_leads_to_its_lot(owner):
