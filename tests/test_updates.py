@@ -350,6 +350,78 @@ def test_update_to_lots_keeps_every_device(tmp_path):
     assert run(db_file, "SELECT max(id) FROM devices") == [(4,)]
 
 
+DEVICE_0003 = (
+    "form_key, number, got_on, status, type, brand, model, serial, cpu, condition, note, "
+    "lot_id, price_cents, currency, rate, bought_on"
+)
+
+
+def database_with_lots(folder):
+    """A database at version 0003, with a lot of two devices and two single ones."""
+    db_file = folder / "refurblog.db"
+    update_database(db_file, folder / "backups", migrations_up_to("0003", folder))
+    rows = (
+        "'20261224-01', '2026-12-24', 'ready', 'laptop', 'Dell', 'L5430', 'S1', 'i5', 'working', 'n', 1, 6001, NULL, NULL, NULL",
+        "NULL, NULL, 'on_the_way', 'laptop', '', 'E5430', '', '', 'untested', '', 1, 5999, NULL, NULL, NULL",
+        "'20261224-02', '2026-12-24', 'kept', 'phone', '', 'A52', '', '', 'dead', '', NULL, 738000, 'MKD', 61500000, '2026-12-20'",
+        "'20261224-03', '2026-12-24', 'testing', 'tablet', '', 'Tab', '', '', 'partly', '', NULL, NULL, NULL, NULL, NULL",
+    )
+    for command in (
+        "INSERT INTO settings (id, password_hash, login_key, home_currency) VALUES (1, 'hash', 'key', 'MKD')",
+        "INSERT INTO number_days (day, last) VALUES ('2026-12-24', 3)",
+        "INSERT INTO last_rates (currency, rate) VALUES ('EUR', 61500000)",
+        "INSERT INTO lots (form_key, name, bought_from, bought_on, total_cents, currency, rate, note) "
+        "VALUES ('l', 'Lot', 'Shop', '2026-12-20', 12000, 'EUR', 61500000, 'n')",
+        "INSERT INTO lots (form_key, name, bought_from, bought_on, currency, rate, note) "
+        "VALUES ('m', 'Gone', '', '2026-12-20', 'EUR', 1, '')",
+        *(f"INSERT INTO devices ({DEVICE_0003}) VALUES ('{key}', {row})" for key, row in zip("abcd", rows)),
+        f"INSERT INTO devices ({DEVICE_0003}) VALUES ('e', {rows[1]})",
+        "DELETE FROM devices WHERE id = 5",
+        "DELETE FROM lots WHERE id = 2",
+    ):
+        run(db_file, command)
+    return db_file
+
+
+def all_rows(db_file):
+    tables = ("devices", "lots", "last_rates", "settings", "number_days")
+    return {table: run(db_file, f"SELECT * FROM {table}") for table in tables}
+
+
+def test_update_to_costs_keeps_every_lot_and_device(tmp_path):
+    db_file = database_with_lots(tmp_path)
+    before = all_rows(db_file)
+    assert (len(before["devices"]), len(before["lots"])) == (4, 1)
+
+    update_database(db_file, tmp_path / "backups", migrations_up_to("0004", tmp_path))
+
+    assert device_columns(db_file)[-7:] == [
+        "expected_cents", "expected_currency", "expected_rate", "sold_cents", "sold_currency", "sold_rate", "sold_on",
+    ]
+    assert all_rows(db_file) == before | {"devices": [device + (None,) * 7 for device in before["devices"]]}
+    assert run(db_file, "SELECT * FROM costs") == []
+    [copy] = (tmp_path / "backups").iterdir()
+    assert (version(copy), version(db_file)) == ("0003", "0004")
+    assert all_rows(copy) == before
+    # The ids of the deleted device and lot do not come back.
+    run(db_file, "INSERT INTO lots (form_key, name, bought_from, bought_on, currency, rate, note) "
+        "VALUES ('n', 'New', '', '2026-12-25', 'EUR', 1, '')")
+    run(db_file, f"INSERT INTO devices ({DEVICE_0003}) VALUES ('f', NULL, NULL, 'bought', 'phone', '', 'New', "
+        "'', '', 'untested', '', NULL, NULL, NULL, NULL, NULL)")
+    assert run(db_file, "SELECT max(id) FROM devices") == [(6,)]
+    assert run(db_file, "SELECT max(id) FROM lots") == [(3,)]
+
+
+def test_sold_device_without_a_sale_stops_the_update(tmp_path):
+    # No page could ever save this. If it is there anyway, nothing is guessed and nothing is lost.
+    db_file = database_with_lots(tmp_path)
+    run(db_file, "UPDATE devices SET status = 'sold' WHERE id = 3")
+    before = all_rows(db_file)
+    with pytest.raises(StartProblem):
+        update_database(db_file, tmp_path / "backups", migrations_up_to("0004", tmp_path))
+    assert (version(db_file), all_rows(db_file)) == ("0003", before)
+
+
 def test_links_between_tables_are_enforced(old):
     with make_engine(old.db_file).connect() as connection, pytest.raises(IntegrityError):
         connection.exec_driver_sql("INSERT INTO devices (name, lot_id) VALUES ('C', 99)")

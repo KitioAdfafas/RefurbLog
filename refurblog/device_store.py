@@ -11,9 +11,13 @@ from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from refurblog.models import NOT_HERE_YET, PRICE_COLUMNS, Base, Device, Lot, NumberDay
+from refurblog.models import NOT_HERE_YET, PRICE_COLUMNS, Base, Cost, Device, Lot, NumberDay
 from refurblog.money import is_even, split_evenly
 from refurblog.rates import remember_rate
+
+
+class SaleDoesNotFit(ValueError):
+    """The device would have a sale without a price or a number, or one from before it came."""
 
 
 def today() -> date:
@@ -49,16 +53,20 @@ def add_device(db: Session, values: dict, form_key: str) -> int:
 def change_device(db: Session, device_id: int, values: dict) -> bool:
     """Change a device. Its number stays. Returns False if the device is gone.
 
-    The price of a device in a lot only changes together with the lot.
+    The price of a device in a lot only changes together with the lot. A sold device stays sold until
+    its sale is undone, and raises SaleDoesNotFit if the sale would no longer make sense.
     """
     if not start_change(db, Device, device_id):
         return False
     device = db.get(Device, device_id)
     if device.lot_id is not None:
         values = {name: value for name, value in values.items() if name not in PRICE_COLUMNS}
+    if device.sold_on is not None:
+        values = {name: value for name, value in values.items() if name != "status"}
     old_rate = device.currency, device.rate
-    set_values(device, values)
     try:
+        set_values(device, values)
+        check_sale(device)
         if device.number is None and device.status not in NOT_HERE_YET:
             with db.no_autoflush:
                 device.number = next_number(db, device.got_on)
@@ -66,16 +74,16 @@ def change_device(db: Session, device_id: int, values: dict) -> bool:
         if device.currency is not None and (device.currency, device.rate) != old_rate:
             remember_rate(db, device.currency, device.rate)
         db.commit()
-    except IntegrityError:
+    except (IntegrityError, SaleDoesNotFit):
         db.rollback()
         raise
     return True
 
 
 def delete_device(db: Session, device_id: int) -> None:
-    """Delete a device for good. Its number stays used.
+    """Delete a device for good, with its own costs. Its number stays used.
 
-    If it was in a lot, the others take over its share. A lot without devices is deleted too.
+    If it was in a lot, the others take over its share. A lot without devices is deleted too, with its costs.
     """
     if not start_change(db, Device, device_id):
         return
@@ -86,6 +94,7 @@ def delete_device(db: Session, device_id: int) -> None:
     db.delete(device)
     db.flush()
     if lot is not None and not db.scalar(select(Device.id).where(Device.lot_id == lot.id).limit(1)):
+        db.execute(delete(Cost).where(Cost.lot_id == lot.id))
         db.execute(delete(Lot).where(Lot.id == lot.id))
     db.commit()
 
@@ -105,6 +114,14 @@ def set_values(row: Base, values: dict) -> None:
     for name, value in values.items():
         getattr(row, name)  # A misspelled name stops here instead of being ignored.
         setattr(row, name, value)
+
+
+def check_sale(device: Device) -> None:
+    """Raise SaleDoesNotFit if the device is sold, but something its sale needs is missing."""
+    if device.sold_on is None:
+        return
+    if device.price_cents is None or device.number is None or device.got_on > device.sold_on:
+        raise SaleDoesNotFit
 
 
 def _hand_on_share(lot: Lot, device: Device) -> None:

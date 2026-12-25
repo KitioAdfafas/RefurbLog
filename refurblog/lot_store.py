@@ -13,8 +13,9 @@ from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from refurblog.device_store import next_number, set_values, start_change
-from refurblog.models import NOT_HERE_YET, Device, Lot
+from refurblog.device_store import SaleDoesNotFit, check_sale, next_number, set_values, start_change
+from refurblog.models import NOT_HERE_YET, Cost, Device, Lot
+from refurblog.money import split_evenly
 from refurblog.rates import remember_rate
 
 
@@ -55,7 +56,7 @@ def add_lot(
         if first is None:
             raise
         return first
-    except LotChanged:
+    except (LotChanged, SaleDoesNotFit):
         db.rollback()
         raise
     return lot_id
@@ -74,6 +75,7 @@ def change_lot(
     """Change a lot. Returns False if it is gone.
 
     `seen` is the lot_state when its page was opened. Devices that are not listed any more are taken out.
+    Raises SaleDoesNotFit if a sold device would lose its price, which also happens when it is taken out.
     """
     _check(values, devices)
     if not start_change(db, Lot, lot_id):
@@ -95,6 +97,7 @@ def change_lot(
             if device.id in listed:
                 continue
             _make_single(device, lot, None)
+            check_sale(device)
             if device.got_on and device.got_on < lot.bought_on:
                 device.bought_on = old_day  # The new date is for the others. It got here before that.
         _save_devices(db, lot, devices, status, got_on, form_key)
@@ -108,13 +111,16 @@ def change_lot(
 
 
 def delete_lot(db: Session, lot_id: int) -> None:
-    """Delete a lot. Its devices stay, each with its share as its own price."""
+    """Delete a lot. Its devices stay, each with its share of the price and of every lot cost as its own."""
     if not start_change(db, Lot, lot_id):
         return
     lot = db.get(Lot, lot_id)
     for device in lot.devices:
         _make_single(device, lot, device.price_cents)
+    for cost in lot.costs:
+        _split_cost(db, cost, lot.devices)
     db.flush()
+    db.execute(delete(Cost).where(Cost.lot_id == lot_id))
     db.execute(delete(Lot).where(Lot.id == lot_id))
     db.commit()
 
@@ -171,6 +177,7 @@ def _save_devices(
             device.currency = device.rate = device.bought_on = None
         device.lot_id = lot.id
         device.price_cents = listed.price_cents
+        check_sale(device)
 
 
 def _make_single(device: Device, lot: Lot, price_cents: int | None) -> None:
@@ -180,6 +187,24 @@ def _make_single(device: Device, lot: Lot, price_cents: int | None) -> None:
     device.price_cents = price_cents
     if price_cents is not None:
         device.currency, device.rate = lot.currency, lot.rate
+
+
+def _split_cost(db: Session, cost: Cost, devices: list[Device]) -> None:
+    """Give every device its share of a lot cost as a cost of its own."""
+    for device, share in zip(devices, split_evenly(cost.amount_cents, len(devices))):
+        if share:
+            db.add(
+                Cost(
+                    form_key=f"lot-cost-{cost.id}-{device.id}",
+                    kind=cost.kind,
+                    amount_cents=share,
+                    currency=cost.currency,
+                    rate=cost.rate,
+                    spent_on=cost.spent_on,
+                    note=cost.note,
+                    device_id=device.id,
+                )
+            )
 
 
 def _has_price(lot: Lot, devices: list[LotDevice]) -> bool:

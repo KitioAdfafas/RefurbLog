@@ -26,6 +26,14 @@ GRADES = {
     "B": "Visible wear",
     "C": "Heavy wear, cracks or broken hinges",
 }
+COST_KINDS = {
+    "shipping": "Shipping",
+    "fuel": "Fuel",
+    "customs": "Customs",
+    "fees": "Fees",
+    "supplies": "Supplies",
+    "other": "Other",
+}
 DRIVE_TYPES = {"ssd": "SSD", "hdd": "HDD", "emmc": "eMMC", "none": "No drive"}
 
 # A device gets its number when it leaves these.
@@ -35,6 +43,9 @@ LATER_STATUSES = ("sold", "for_parts")
 
 # What a device paid for on its own has. In a lot, these come from the lot, and price_cents is its share.
 PRICE_COLUMNS = ("price_cents", "currency", "rate", "bought_on")
+# Each of these groups is saved whole or stays empty.
+EXPECTED_COLUMNS = ("expected_cents", "expected_currency", "expected_rate")
+SALE_COLUMNS = ("sold_cents", "sold_currency", "sold_rate", "sold_on")
 
 
 def one_of(column: str, codes) -> CheckConstraint:
@@ -109,6 +120,7 @@ class Lot(Base):
     note: Mapped[str] = mapped_column(default="")
 
     devices: Mapped[list["Device"]] = relationship(back_populates="lot", order_by="Device.id")
+    costs: Mapped[list["Cost"]] = relationship(order_by="Cost.spent_on, Cost.id", cascade="all, delete-orphan")
 
 
 class Device(Base):
@@ -134,6 +146,25 @@ class Device(Base):
             "THEN (price_cents IS NULL) = (currency IS NULL) AND (currency IS NULL) = (rate IS NULL) "
             "ELSE currency IS NULL AND rate IS NULL AND bought_on IS NULL END",
             name="price",
+        ),
+        CheckConstraint("expected_cents >= 0", name="expected_cents"),
+        one_of("expected_currency", CURRENCIES),
+        CheckConstraint("expected_rate > 0", name="expected_rate"),
+        CheckConstraint(
+            "(expected_cents IS NULL) = (expected_currency IS NULL) "
+            "AND (expected_currency IS NULL) = (expected_rate IS NULL)",
+            name="expected",
+        ),
+        CheckConstraint("sold_cents >= 0", name="sold_cents"),
+        one_of("sold_currency", CURRENCIES),
+        CheckConstraint("sold_rate > 0", name="sold_rate"),
+        # A sale is complete or empty, and it needs the price that was paid. Otherwise the profit would be wrong.
+        CheckConstraint(
+            "CASE WHEN sold_on IS NULL "
+            "THEN status != 'sold' AND sold_cents IS NULL AND sold_currency IS NULL AND sold_rate IS NULL "
+            "ELSE status IN ('sold', 'for_parts') AND sold_cents IS NOT NULL AND sold_currency IS NOT NULL "
+            "AND sold_rate IS NOT NULL AND price_cents IS NOT NULL END",
+            name="sale",
         ),
         # Otherwise SQLite gives the id of a deleted device to the next one.
         {"sqlite_autoincrement": True},
@@ -162,5 +193,39 @@ class Device(Base):
     currency: Mapped[str | None]
     rate: Mapped[int | None]
     bought_on: Mapped[date | None]
+    expected_cents: Mapped[int | None]  # only a guess, so no total counts it
+    expected_currency: Mapped[str | None]
+    expected_rate: Mapped[int | None]
+    sold_cents: Mapped[int | None]
+    sold_currency: Mapped[str | None]
+    sold_rate: Mapped[int | None]
+    sold_on: Mapped[date | None]
 
     lot: Mapped[Lot | None] = relationship(back_populates="devices")
+    # Without the cascade, the costs of a deleted device would lose their link and become general costs.
+    costs: Mapped[list["Cost"]] = relationship(order_by="Cost.spent_on, Cost.id", cascade="all, delete-orphan")
+
+
+class Cost(Base):
+    """Money spent on a device or on a whole lot. One that belongs to neither is a general cost."""
+
+    __tablename__ = "costs"
+    __table_args__ = (
+        one_of("kind", COST_KINDS),
+        CheckConstraint("amount_cents > 0", name="amount_cents"),
+        one_of("currency", CURRENCIES),
+        CheckConstraint("rate > 0", name="rate"),
+        CheckConstraint("device_id IS NULL OR lot_id IS NULL", name="owner"),
+        {"sqlite_autoincrement": True},
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    form_key: Mapped[str] = mapped_column(unique=True)  # finds a form that was sent twice
+    kind: Mapped[str]
+    amount_cents: Mapped[int]
+    currency: Mapped[str]
+    rate: Mapped[int]
+    spent_on: Mapped[date]
+    note: Mapped[str] = mapped_column(default="")
+    device_id: Mapped[int | None] = mapped_column(ForeignKey("devices.id"), index=True)
+    lot_id: Mapped[int | None] = mapped_column(ForeignKey("lots.id"), index=True)
