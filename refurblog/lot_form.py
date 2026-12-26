@@ -9,7 +9,7 @@ from werkzeug.exceptions import BadRequest
 from refurblog.device_store import today
 from refurblog.device_text import device_name
 from refurblog.lot_store import LotDevice
-from refurblog.models import CURRENCIES, NOT_HERE_YET, STATUSES, TYPES, Device, Lot
+from refurblog.models import CURRENCIES, NOT_HERE_YET, PICK_STATUSES, TYPES, Device, Lot
 from refurblog.money import RATE_ONE, SharesDoNotFit, fill_shares, is_even, money_text, rate_text, read_money
 from refurblog.typed import LONGEST_NOTE, Typed
 
@@ -168,7 +168,7 @@ def read_lot(
     # The page hides these two when they do not matter, so a mistake there would be a riddle.
     has_new = any(row.device_id is None for row in rows.values())
     if has_new:
-        values["status"] = typed.pick("status", STATUSES, "Pick a status.")
+        values["status"] = typed.pick("status", PICK_STATUSES, "Pick a status.")
     if has_new and values["status"] not in NOT_HERE_YET:
         values["got_on"] = typed.day("got_on", "Type the date you got them.")
         if values["got_on"] and values["bought_on"] and values["bought_on"] > values["got_on"]:

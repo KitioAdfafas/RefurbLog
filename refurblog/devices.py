@@ -5,8 +5,8 @@ from flask import Blueprint, Flask, Response, abort, redirect, render_template, 
 from refurblog import device_text
 from refurblog.database import get_db, home_currency
 from refurblog.device_form import FOLDED, fields_of, new_fields, read_device, read_status
-from refurblog.device_store import add_device, change_device, delete_device
-from refurblog.models import CONDITIONS, DRIVE_TYPES, GRADES, STATUSES, TYPES, Device
+from refurblog.device_store import SaleDoesNotFit, add_device, change_device, delete_device
+from refurblog.models import CONDITIONS, DRIVE_TYPES, GRADES, PICK_STATUSES, STATUSES, TYPES, Device
 from refurblog.once import form_key, new_key
 from refurblog.sums import DeviceSums, device_sums
 
@@ -32,6 +32,7 @@ def init_devices(app: Flask) -> None:
     app.jinja_env.globals.update(
         TYPES=TYPES,
         STATUSES=STATUSES,
+        PICK_STATUSES=PICK_STATUSES,
         CONDITIONS=CONDITIONS,
         GRADES=GRADES,
         DRIVE_TYPES=DRIVE_TYPES,
@@ -63,15 +64,21 @@ def edit(device_id: int):
     device = _device_or_404(device_id)
     if request.method != "POST":
         return _edit_page(device, fields_of(device, home_currency()), {})
-    values, errors = read_device(request.form, home_currency(), device.got_on, device.lot)
-    if errors:
-        typed = _typed()
-        if "price" not in request.form and "bought_on" not in request.form:
-            # It was in a lot when the page was opened. Empty fields would now take its price away.
-            saved = fields_of(device, home_currency())
-            typed |= {name: saved[name] for name in ("price", "currency", "rate", "rate_for", "bought_on")}
-        return _edit_page(device, typed, errors), 422
-    return _change(device_id, values)
+    values, errors = read_device(request.form, home_currency(), device)
+    if not errors:
+        try:
+            return _change(device_id, values)
+        except SaleDoesNotFit:
+            # It was sold in this very moment, so now there is a message.
+            _, errors = read_device(request.form, home_currency(), _device_or_404(device_id))
+    typed = _typed()
+    if "status" not in request.form:
+        typed["status"] = device.status  # It was sold when the page was opened.
+    if "price" not in request.form and "bought_on" not in request.form:
+        # It was in a lot when the page was opened. Empty fields would now take its price away.
+        saved = fields_of(device, home_currency())
+        typed |= {name: saved[name] for name in ("price", "currency", "rate", "rate_for", "bought_on")}
+    return _edit_page(device, typed, errors), 422
 
 
 @devices.post(DEVICE + "/status")
@@ -140,6 +147,7 @@ def _edit_page(device: Device, typed: dict, errors: dict) -> str:
         errors=errors,
         unfolded=True,
         number=device.number,
+        sold=device.sold_on is not None,
         lot=device.lot,
     )
 

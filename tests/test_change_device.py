@@ -136,6 +136,14 @@ def test_number_and_date_stay_when_the_status_goes_back(app, owner):
     assert saved(app) == before | {"status": "testing"}
 
 
+def test_purchase_date_is_checked_when_a_device_goes_back_on_its_way(app, owner):
+    add_device(owner)
+    before = saved(app)
+    answer = edit(owner, 1, status="on_the_way", bought_on="2026-12-25")
+    assert answer.status_code == 422 and "This is after the date you got it." in answer.text
+    assert saved(app) == before
+
+
 @pytest.mark.parametrize(
     ("fields", "message"),
     [

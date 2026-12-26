@@ -1,4 +1,4 @@
-{# The fields to add or edit a device. Uses typed, errors, unfolded, number and lot. #}
+{# The fields to add or edit a device. Uses typed, errors, unfolded, number, lot and sold. #}
 {% from "_field_macros.html" import described, below, text_field, pick_field with context %}
 
 <fieldset class="field"{{ described("type", "") }}>
@@ -11,7 +11,11 @@
   {{ below("type", "") }}
 </fieldset>
 {{ text_field("model", "Model") }}
-{{ pick_field("status", "Status", STATUSES) }}
+{% if sold %}
+<p>Its status is Sold. To change that, <a href="{{ url_for('sales.undo', device_id=device.id) }}">undo the sale</a>.</p>
+{% else %}
+{{ pick_field("status", "Status", PICK_STATUSES) }}
+{% endif %}
 {% set day_hint = "The number stays " ~ number ~ "." if number else "Decides the device number, which never changes." %}
 <div class="field got-on">
   <label for="got_on">Date you got it</label>

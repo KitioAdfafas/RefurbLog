@@ -19,12 +19,13 @@
     <p class="hint">Gets its number when it arrives.</p>
     {% endif %}
   </div>
+  {% if not device.sold_on %}
   <form class="field status-box" method="post" action="{{ url_for('devices.status', device_id=device.id) }}" novalidate>
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <label for="status">Change status</label>
     <select id="status" name="status"
       {%- if errors.status %} aria-describedby="status-error" aria-invalid="true"{% endif %}>
-      {% for code, text in STATUSES.items() %}
+      {% for code, text in PICK_STATUSES.items() %}
       <option value="{{ code }}"{{ " selected" if code == typed.status }}>{{ text }}</option>
       {% endfor %}
     </select>
@@ -45,6 +46,7 @@
     {% endif %}
     <button class="button">Change</button>
   </form>
+  {% endif %}
   {% include "_money_part.html" %}
   {% include "_device_drawing.html" %}
   <dl>

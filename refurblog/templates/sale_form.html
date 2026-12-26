@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% from "_field_macros.html" import described, below with context %}
+{% set title = ("Change sale of " if device.sold_on else "Sell ") ~ device | device_name %}
+{% block title %}{{ title }}{% endblock %}
+{% block content %}
+<h1>{{ title }}</h1>
+{% if not can_be_sold %}
+<section class="card form">
+  {% if not device.number %}
+  <p>It is not here yet. Change its status first.</p>
+  <a class="button" href="{{ url_for('devices.show', device_id=device.id) }}">Open device</a>
+  {% else %}
+  <p>Type what you paid for it first, or 0 if it was free.</p>
+  {% if device.lot_id %}
+  <a class="button" href="{{ url_for('lots.edit', lot_id=device.lot_id) }}">Edit lot</a>
+  {% else %}
+  <a class="button" href="{{ url_for('devices.edit', device_id=device.id) }}">Edit device</a>
+  {% endif %}
+  {% endif %}
+</section>
+{% else %}
+{% if changed %}
+<p class="notice">This sale was changed in the meantime. <a href="{{ request.path }}">Open it again.</a></p>
+{% elif errors %}
+<p class="notice">Not saved yet. Check the messages below.</p>
+{% endif %}
+<form class="card form" method="post" action="{{ request.path }}" autocomplete="off" novalidate>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="seen" value="{{ seen }}">
+  {% with price_label = "Sale price" %}
+  {% include "_price_fields.html" %}
+  {% endwith %}
+  <div class="field">
+    <label for="sold_on">Sale date</label>
+    <input type="date" id="sold_on" name="sold_on" value="{{ typed.sold_on }}"{{ described("sold_on", "") }}>
+    {{ below("sold_on", "") }}
+  </div>
+  <p>Break-even price: <strong>{{ cost | money_text(home_currency()) }}</strong></p>
+  <button class="button">{{ "Save changes" if device.sold_on else "Save sale" }}</button>
+</form>
+{% endif %}
+{% endblock %}

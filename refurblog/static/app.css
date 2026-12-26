@@ -574,6 +574,40 @@ dd {
   line-height: 1.1;
 }
 
+/* A sold device starts with its profit. */
+.sale {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px 8px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.sale > p {
+  grid-column: 1 / -1;
+}
+
+.sale .button {
+  padding: 0 12px;
+}
+
+.amount-line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 12px;
+  padding: 6px 0;
+}
+
+.amount-line span {
+  flex: none;
+}
+
+.amount-line strong {
+  font-weight: 600;
+  text-align: right;
+}
+
 .money .hint a {
   display: inline-block;
   padding: 12px 4px;
@@ -679,9 +713,25 @@ dd {
     font-size: 34px;
   }
 
+  /* The buttons share the last line, in the order of the Tab key. */
   .device > .money {
+    display: flex;
+    flex-wrap: wrap;
     grid-area: 2 / 2;
     align-content: start;
+  }
+
+  .money > * {
+    flex: 1 1 100%;
+  }
+
+  .money > .button {
+    flex: none;
+    order: 1;
+  }
+
+  .sale {
+    grid-template-columns: auto 1fr;
   }
 
   .money .button, .lot-costs .button {
@@ -788,6 +838,11 @@ dd {
 .status-ready, .status-listed, .status-reserved {
   --fill: var(--card);
   --edge: var(--blue);
+}
+
+.status-sold {
+  --fill: var(--quiet);
+  --edge: var(--quiet);
 }
 
 .status-kept {

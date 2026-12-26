@@ -11,21 +11,26 @@ from refurblog.models import EXPECTED_COLUMNS, SALE_COLUMNS, Device
 from refurblog.rates import remember_rate
 
 
-def sell_device(db: Session, device_id: int, sale: dict) -> bool:
+class SaleChanged(Exception):
+    """The sale is not the one that the page showed any more."""
+
+
+def sell_device(db: Session, device_id: int, sale: dict, seen: str | None = None) -> bool:
     """Sell a device, or change its sale. Returns False if the device is gone.
 
-    `sale` has a value for each of SALE_COLUMNS. Raises SaleDoesNotFit if the device has no number or
-    no price yet, or came after the sale.
+    `sale` has a value for each of SALE_COLUMNS, and `seen` is the sale_state when its page was opened.
+    Raises SaleDoesNotFit if the device has no number or no price yet, or came after the sale.
     """
-    return _change(db, device_id, {name: sale[name] for name in SALE_COLUMNS} | {"status": "sold"})
+    return _change(db, device_id, {name: sale[name] for name in SALE_COLUMNS} | {"status": "sold"}, seen=seen)
 
 
-def undo_sale(db: Session, device_id: int, status: str) -> bool:
+def undo_sale(db: Session, device_id: int, status: str, seen: str | None = None) -> bool:
     """Take a sale back and give the device this status. Returns False if the device is gone.
 
-    Its costs stay. Undoing twice does nothing the second time.
+    Its costs stay. Undoing twice does nothing the second time. `seen` is the same as in sell_device.
     """
-    return _change(db, device_id, dict.fromkeys(SALE_COLUMNS) | {"status": status}, only_sold=True)
+    values = dict.fromkeys(SALE_COLUMNS) | {"status": status}
+    return _change(db, device_id, values, only_sold=True, seen=seen)
 
 
 def set_expected(db: Session, device_id: int, expected: dict) -> bool:
@@ -33,14 +38,30 @@ def set_expected(db: Session, device_id: int, expected: dict) -> bool:
     return _change(db, device_id, {name: expected[name] for name in EXPECTED_COLUMNS})
 
 
-def _change(db: Session, device_id: int, values: dict, only_sold: bool = False) -> bool:
-    """Save these values, and remember a rate that is new. `only_sold` leaves an unsold device as it is."""
+def sale_state(device: Device) -> str:
+    """The same as long as the sale has not changed. Empty for a device that is not sold."""
+    return "" if device.sold_on is None else " ".join(str(getattr(device, name)) for name in SALE_COLUMNS)
+
+
+def _change(
+    db: Session, device_id: int, values: dict, only_sold: bool = False, seen: str | None = None
+) -> bool:
+    """Save these values, and remember a rate that is new. `only_sold` leaves an unsold device as it is.
+
+    Raises SaleChanged if the sale is not the one that was seen. With None, that does not matter.
+    """
     if not start_change(db, Device, device_id):
         return False
     device = db.get(Device, device_id)
     if only_sold and device.sold_on is None:
         db.rollback()
         return True
+    if seen is not None and sale_state(device) != seen:
+        is_saved = all(getattr(device, name) == value for name, value in values.items())
+        db.rollback()
+        if is_saved:
+            return True  # The same form was sent twice.
+        raise SaleChanged
     [currency, rate] = [name for name in values if name.endswith(("_currency", "_rate"))]
     old_rate = getattr(device, currency), getattr(device, rate)
     try:

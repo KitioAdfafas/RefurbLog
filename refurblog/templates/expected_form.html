@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% set title = "Expected price of " ~ device | device_name %}
+{% block title %}{{ title }}{% endblock %}
+{% block content %}
+<h1>{{ title }}</h1>
+{% if errors %}
+<p class="notice">Not saved yet. Check the messages below.</p>
+{% endif %}
+<form class="card form" method="post" action="{{ request.path }}" autocomplete="off" novalidate>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  {% with price_label = "Expected price" %}
+  {% include "_price_fields.html" %}
+  {% endwith %}
+  <p class="hint">Only a guess, so no total counts it. Empty the price to remove it.</p>
+  <button class="button">Save expected price</button>
+</form>
+{% endblock %}

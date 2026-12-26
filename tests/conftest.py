@@ -78,6 +78,12 @@ def add_cost(client, owner="/devices/1", **fields):
     return client.post(address, data=read_form(client, address) | {"price": "5"} | fields)
 
 
+def sell(client, device_id=1, **fields):
+    """Fill in the page to sell a device, or to change its sale, and save. Returns the answer."""
+    address = f"/devices/{device_id}/sale"
+    return client.post(address, data=read_form(client, address) | {"price": "120", "sold_on": "2026-12-25"} | fields)
+
+
 class FormReader(HTMLParser):
     """Reads what a browser would send for the form with this address."""
 

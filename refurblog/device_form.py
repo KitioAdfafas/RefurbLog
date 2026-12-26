@@ -10,10 +10,9 @@ from refurblog.models import (
     DRIVE_TYPES,
     GRADES,
     NOT_HERE_YET,
-    STATUSES,
+    PICK_STATUSES,
     TYPES,
     Device,
-    Lot,
 )
 from refurblog.money import money_text, rate_text
 from refurblog.typed import LONGEST_NOTE, Typed
@@ -69,20 +68,19 @@ def fields_of(device: Device, home: str) -> dict[str, str]:
     return {name: "" if value is None else str(value) for name, value in fields.items()}
 
 
-def read_device(
-    form: Mapping[str, str], home: str, old_got_on: date | None = None, lot: Lot | None = None
-) -> tuple[dict, dict]:
+def read_device(form: Mapping[str, str], home: str, device: Device | None = None) -> tuple[dict, dict]:
     """The values to save, and a message for every field with a mistake.
 
-    When there are messages, the values are not complete and must not be saved. `old_got_on` is the
-    saved date, which a device keeps when it goes back on its way. The price and purchase date of a
-    device in a lot come from the lot, so they are not among the values.
+    When there are messages, the values are not complete and must not be saved. `device` is the saved
+    one if this is a change. It keeps its date when it goes back on its way. The price and purchase date
+    of a device in a lot come from the lot, so they are not among the values.
     """
     typed = Typed(form)
+    lot = device.lot if device else None
     values = {
         "type": typed.pick("type", TYPES, "Pick laptop, phone or tablet."),
         "model": typed.text("model"),
-        "status": typed.pick("status", STATUSES, "Pick a status."),
+        "status": device.status if _was_sold(form, device) else typed.pick("status", PICK_STATUSES, "Pick a status."),
         "brand": typed.text("brand"),
         "serial": typed.text("serial"),
         "cpu": typed.text("cpu"),
@@ -105,10 +103,27 @@ def read_device(
     if lot:
         _check_arrival(typed, values.get("got_on"), lot.bought_on)
     elif "price" in form or "bought_on" in form:  # Both are missing if it was in a lot when the page was opened.
-        values |= _read_price(typed, home, values.get("got_on", old_got_on))
+        values |= _read_price(typed, home, values.get("got_on", device.got_on if device else None))
+    if device and device.sold_on:
+        _check_sale(typed, values, device.sold_on)
+    if _was_sold(form, device):
+        del values["status"]  # Whatever it is by now, it stays.
     if values["drive_type"] == "none" and values["drive_gb"]:
         typed.errors["drive_gb"] = "Pick a drive type, or leave the size empty."
     return values, typed.errors
+
+
+def _was_sold(form: Mapping[str, str], device: Device | None) -> bool:
+    """If the device was sold when its Edit page was opened. That page has no status to pick."""
+    return device is not None and "status" not in form
+
+
+def _check_sale(typed: Typed, values: dict, sold_on: date) -> None:
+    """A sale needs a price, and the device has to be here by then. Otherwise the profit would be wrong."""
+    if "price_cents" in values and values["price_cents"] is None:
+        typed.errors.setdefault("price", "It is sold, so it needs a price.")
+    if values.get("got_on") and values["got_on"] > sold_on:
+        typed.errors.setdefault("got_on", "This is after the sale.")
 
 
 def _read_price(typed: Typed, home: str, got_on: date | None) -> dict:
@@ -133,7 +148,7 @@ def _check_arrival(typed: Typed, got_on: date | None, bought_on: date | None) ->
 def read_status(form: Mapping[str, str], device: Device) -> tuple[dict, dict]:
     """The same for the status box, which only asks for the date when a number is due."""
     typed = Typed(form)
-    values = {"status": typed.pick("status", STATUSES, "Pick a status.")}
+    values = {"status": typed.pick("status", PICK_STATUSES, "Pick a status.")}
     if device.number is None and values["status"] not in NOT_HERE_YET:
         values["got_on"] = typed.day("got_on")
         _check_arrival(typed, values["got_on"], device.lot.bought_on if device.lot else device.bought_on)

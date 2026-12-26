@@ -19,7 +19,10 @@ STATUSES = {
     "listed": "Listed",
     "reserved": "Reserved",
     "kept": "Kept",
+    "sold": "Sold",
 }
+# Only a sale makes a device sold, so no form offers that.
+PICK_STATUSES = {code: text for code, text in STATUSES.items() if code != "sold"}
 CONDITIONS = {"untested": "Untested", "working": "Working", "partly": "Partly working", "dead": "Dead"}
 GRADES = {
     "A": "Light marks or none",
@@ -38,8 +41,8 @@ DRIVE_TYPES = {"ssd": "SSD", "hdd": "HDD", "emmc": "eMMC", "none": "No drive"}
 
 # A device gets its number when it leaves these.
 NOT_HERE_YET = ("bought", "on_the_way")
-# The database already knows these, but no page offers them yet.
-LATER_STATUSES = ("sold", "for_parts")
+# The database already knows this one, but no page offers it yet.
+LATER_STATUSES = ("for_parts",)
 
 # What a device paid for on its own has. In a lot, these come from the lot, and price_cents is its share.
 PRICE_COLUMNS = ("price_cents", "currency", "rate", "bought_on")

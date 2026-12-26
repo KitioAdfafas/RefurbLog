@@ -58,8 +58,18 @@ def price_text(device: Device, home: str) -> str:
 
 def cost_text(cost: Cost, home: str) -> str:
     """The amount of a cost, such as "20 USD (1,138 MKD)"."""
-    amount = money_text(cost.amount_cents, cost.currency)
-    return amount if cost.currency == home else f"{amount} ({money_text(cost_home(cost, home), home)})"
+    return both_text(cost.amount_cents, cost.currency, cost_home(cost, home), home)
+
+
+def both_text(cents: int, currency: str, home_cents: int, home: str) -> str:
+    """An amount as it was typed, and in the home currency if that is another one."""
+    amount = money_text(cents, currency)
+    return amount if currency == home else f"{amount} ({money_text(home_cents, home)})"
+
+
+def month_text(day: date) -> str:
+    """The month of a date, such as "December 2026"."""
+    return f"{day:%B %Y}"
 
 
 def lot_price(lot: Lot) -> int | None:

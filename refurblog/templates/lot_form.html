@@ -32,7 +32,7 @@
   <div class="field">
     {{ day_field("bought_on", "Purchase date") }}
   </div>
-  {{ pick_field("status", "Status of the new devices", STATUSES, class="new-only") }}
+  {{ pick_field("status", "Status of the new devices", PICK_STATUSES, class="new-only") }}
   <div class="field new-only got-on">
     {{ day_field("got_on", "Date you got them", "Decides the device numbers, which never change.") }}
   </div>

@@ -71,6 +71,11 @@ def signed_text(cents: int, currency: str = "") -> str:
     return ("+" if cents > 0 else "") + money_text(cents, currency)
 
 
+def gain_text(cents: int, currency: str) -> str:
+    """A profit inside a sentence, such as "profit of 85 EUR" or "loss of 15 EUR"."""
+    return f"{'loss' if cents < 0 else 'profit'} of {money_text(abs(cents), currency)}"
+
+
 def rate_text(rate: int) -> str:
     """A rate such as "61.5"."""
     whole, part = divmod(rate, RATE_ONE)

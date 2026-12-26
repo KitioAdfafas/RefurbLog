@@ -12,6 +12,7 @@ from refurblog.login import init_login
 from refurblog.lots import init_lots
 from refurblog.pages import init_pages
 from refurblog.problems import StartProblem, stopped_app
+from refurblog.sales import init_sales
 from refurblog.storage import load_secret_key, open_data_dir
 from refurblog.updates import update_database
 
@@ -39,6 +40,7 @@ def create_app(data_dir: Path | None = None) -> Flask:
     init_devices(app)
     init_lots(app)
     init_costs(app)
+    init_sales(app)
     init_login(app)
     return app
 
