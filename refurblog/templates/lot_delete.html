@@ -8,6 +8,9 @@
   <h1>Delete {{ lot.name }}?</h1>
   <p>Its {{ count ~ " devices stay" if count > 1 else "device stays" }} in your list
     {%- if price %}, {{ "each " if count > 1 }}with {{ price }}{% endif %}.</p>
+  {% if lot.costs %}
+  <p>{{ "Each gets its share of" if count > 1 else "It gets" }} the lot costs.</p>
+  {% endif %}
   <p>This cannot be undone.</p>
   <button class="button">Delete lot</button>
   <a class="button quiet" href="{{ url_for('lots.show', lot_id=lot.id) }}">Keep it</a>

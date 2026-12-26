@@ -45,6 +45,7 @@
     {% endif %}
     <button class="button">Change</button>
   </form>
+  {% include "_money_part.html" %}
   {% include "_device_drawing.html" %}
   <dl>
     {{ detail("Type", TYPES[device.type]) }}

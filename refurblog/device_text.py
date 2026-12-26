@@ -2,9 +2,9 @@
 
 from datetime import date
 
-from refurblog.models import DRIVE_TYPES, Device, Lot
+from refurblog.models import DRIVE_TYPES, Cost, Device, Lot
 from refurblog.money import money_text
-from refurblog.sums import home_prices
+from refurblog.sums import cost_home, home_prices
 
 
 def device_name(device: Device) -> str:
@@ -54,6 +54,12 @@ def price_text(device: Device, home: str) -> str:
     # All devices of a lot together, so that they add up to what the lot costs in the home currency.
     cents = home_prices(lot.devices if lot else [device], home)[device.id]
     return f"{price} ({money_text(cents, home)})"
+
+
+def cost_text(cost: Cost, home: str) -> str:
+    """The amount of a cost, such as "20 USD (1,138 MKD)"."""
+    amount = money_text(cost.amount_cents, cost.currency)
+    return amount if cost.currency == home else f"{amount} ({money_text(cost_home(cost, home), home)})"
 
 
 def lot_price(lot: Lot) -> int | None:

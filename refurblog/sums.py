@@ -35,6 +35,15 @@ class DeviceSums:
         return sum(line.cents for line in self.lines)
 
     @property
+    def own_costs(self) -> int:
+        """What was spent on this device alone, without its price and its shares."""
+        return sum(line.cents for line in self.lines if line.cost and line.cost.device_id is not None)
+
+    def percent(self, line: Line) -> int:
+        """How much of the cost a line is, for the width of its bar."""
+        return (200 * line.cents + self.cost) // (2 * self.cost) if self.cost else 0
+
+    @property
     def profit(self) -> int | None:
         return None if self.sold_for is None else self.sold_for - self.cost
 
@@ -131,7 +140,7 @@ def device_sums(devices: Iterable[Device], home: str) -> dict[int, DeviceSums]:
 
 
 def _sums(device: Device, price: int | None, shares: list[Line], home: str) -> DeviceSums:
-    lines = [*shares, *(Line(COST_KINDS[cost.kind], _cost_home(cost, home), cost) for cost in device.costs)]
+    lines = [*shares, *(Line(COST_KINDS[cost.kind], cost_home(cost, home), cost) for cost in device.costs)]
     if price is not None:
         split = device.lot and device.lot.total_cents is not None
         lines.insert(0, Line("Share of the lot" if split else "Price", price, None))
@@ -165,7 +174,7 @@ def months(devices: Iterable[Device], general: Iterable[Cost], home: str) -> lis
         Month(
             first,
             tuple((device, sums[device.id].profit) for device in sold if _month(device.sold_on) == first),
-            tuple((cost, _cost_home(cost, home)) for cost in general if _month(cost.spent_on) == first),
+            tuple((cost, cost_home(cost, home)) for cost in general if _month(cost.spent_on) == first),
         )
         for first in sorted(firsts, reverse=True)
     ]
@@ -188,7 +197,8 @@ def four_numbers(devices: Iterable[Device], home: str, today: date) -> Numbers:
     )
 
 
-def _cost_home(cost: Cost, home: str) -> int:
+def cost_home(cost: Cost, home: str) -> int:
+    """A whole cost in the home currency."""
     return to_home(cost.amount_cents, cost.currency, cost.rate, home)
 
 

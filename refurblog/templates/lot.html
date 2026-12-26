@@ -35,6 +35,22 @@
     </li>
     {% endfor %}
   </ul>
+  <div class="lot-costs">
+    {% if lot.costs %}
+    <ul class="costs" aria-label="Costs of the lot">
+      {% for cost in lot.costs %}
+      <li>
+        <a href="{{ url_for('costs.edit', cost_id=cost.id) }}">
+          <span class="what">{{ COST_KINDS[cost.kind] }}</span>
+          <span class="note">{{ cost.spent_on | day_text }}{% if cost.note %}<br>{{ cost.note }}{% endif %}</span>
+          <strong>{{ cost | cost_text(home) }}</strong>
+        </a>
+      </li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+    <a class="button quiet" href="{{ url_for('costs.add', lot_id=lot.id) }}">Add cost</a>
+  </div>
   <dl>
     <dt>Where you bought it</dt>
     <dd>{{ lot.bought_from or "Not noted" }}</dd>

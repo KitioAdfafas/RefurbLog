@@ -72,6 +72,12 @@ def add_lot(client, models=('Dell 14"', 'Aspire 3 17"', "Latitude E5430", "Old A
     return client.post("/lots/add", data=form | fields)
 
 
+def add_cost(client, owner="/devices/1", **fields):
+    """Fill in the page to add a cost to this device or lot, and save. Returns the answer."""
+    address = f"{owner}/costs/add"
+    return client.post(address, data=read_form(client, address) | {"price": "5"} | fields)
+
+
 class FormReader(HTMLParser):
     """Reads what a browser would send for the form with this address."""
 

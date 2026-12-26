@@ -9,12 +9,18 @@
   {% if lot %}
   {% set others = lot.devices | length - 1 %}
   {% if not others %}
-  <p>It is the last device in {{ lot.name }}, so the lot is deleted too.</p>
+  <p>It is the last device in {{ lot.name }}, so the lot {{ "and its costs are" if lot.costs else "is" }} deleted too.</p>
   {% elif price and lot.total_cents is not none %}
   <p>Its share of {{ price | money_text(lot.currency) }} goes to the other {{ others ~ " devices" if others > 1 else "device" }} in {{ lot.name }}.</p>
   {% elif price %}
   <p>{{ lot.name }} then costs {{ price | money_text(lot.currency) }} less.</p>
   {% endif %}
+  {% if others and lot.costs %}
+  <p>Its share of the lot costs goes to the other {{ others ~ " devices" if others > 1 else "device" }}.</p>
+  {% endif %}
+  {% endif %}
+  {% if device.costs %}
+  <p>Its own costs of {{ sums.own_costs | money_text(home_currency()) }} are deleted too.</p>
   {% endif %}
   <button class="button">Delete for good</button>
   <a class="button quiet" href="{{ url_for('devices.show', device_id=device.id) }}">Keep it</a>

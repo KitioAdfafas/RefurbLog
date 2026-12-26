@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% from "_field_macros.html" import described, below, text_field, pick_field with context %}
+{% set title = ("Edit cost" ~ (" of " ~ name if name)) if cost else "Add cost to " ~ name %}
+{% block title %}{{ title }}{% endblock %}
+{% block content %}
+<h1>{{ title }}</h1>
+{% if errors %}
+<p class="notice">Not saved yet. Check the messages below.</p>
+{% endif %}
+<form class="card form" method="post" action="{{ request.path }}" autocomplete="off" novalidate>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  {% if not cost %}
+  <input type="hidden" name="once" value="{{ once }}">
+  {% endif %}
+  {{ pick_field("kind", "Kind", COST_KINDS) }}
+  {% with price_label = "Amount" %}
+  {% include "_price_fields.html" %}
+  {% endwith %}
+  <div class="field">
+    <label for="spent_on">Date</label>
+    <input type="date" id="spent_on" name="spent_on" value="{{ typed.spent_on }}"{{ described("spent_on", "") }}>
+    {{ below("spent_on", "") }}
+  </div>
+  {{ text_field("note", "Note") }}
+  {% if shared_by > 1 %}
+  <p class="hint">Split evenly over {{ shared_by }} devices.</p>
+  {% endif %}
+  <button class="button">{{ "Save changes" if cost else "Save cost" }}</button>
+</form>
+{% if cost %}
+<a class="button quiet delete" href="{{ url_for('costs.delete', cost_id=cost.id) }}">Delete cost</a>
+{% endif %}
+{% endblock %}

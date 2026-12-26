@@ -553,6 +553,142 @@ dd {
   white-space: pre-line;
 }
 
+/* What a device or a lot cost, line by line. */
+.money, .lot-costs {
+  display: grid;
+  gap: 12px;
+}
+
+.total {
+  display: grid;
+}
+
+.total span {
+  font-weight: 500;
+}
+
+.total strong {
+  color: var(--blue);
+  font-size: 40px;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+}
+
+.money .hint a {
+  display: inline-block;
+  padding: 12px 4px;
+}
+
+.costs {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.costs li > * {
+  display: grid;
+  grid-template: "what amount" "note note" / minmax(0, 1fr) auto;
+  align-content: center;
+  align-items: center;
+  gap: 0 12px;
+  min-height: 44px;
+  padding: 6px 0;
+  text-decoration: none;
+}
+
+.lot-costs li {
+  border-top: 1px solid var(--line);
+}
+
+/* The columns belong to the whole list, so that all bars have the same scale. */
+.bars {
+  display: grid;
+  grid-template-columns: minmax(0, 42%) minmax(0, 1fr) auto;
+  column-gap: 12px;
+}
+
+.bars li, .bars li > * {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+}
+
+.bars li > * {
+  grid-template-areas: "what bar amount" "note note note";
+}
+
+.costs .what {
+  grid-area: what;
+}
+
+.costs a .what {
+  text-decoration: underline;
+  text-decoration-color: var(--border);
+  text-underline-offset: 3px;
+}
+
+.costs .note {
+  grid-area: note;
+  color: var(--quiet);
+  font-size: 14px;
+}
+
+.costs strong {
+  grid-area: amount;
+  font-weight: 600;
+  text-align: right;
+}
+
+.bar {
+  grid-area: bar;
+  width: 100%;
+  fill: var(--blue);
+}
+
+@media (min-width: 900px) {
+  /* The drawing is beside the money. */
+  .device {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 20px 32px;
+    max-width: 1040px;
+  }
+
+  .device > dl, .device > .button {
+    grid-column: 1 / -1;
+  }
+
+  .device > .status-box {
+    align-content: start;
+  }
+
+  .device > .drawing {
+    grid-area: 2 / 1;
+    align-self: start;
+  }
+
+  /* It is half as wide here, so its text is bigger. */
+  .device .drawing text {
+    font-size: 24px;
+  }
+
+  .device .drawing .battery {
+    font-size: 40px;
+  }
+
+  .device .drawing .phone .battery {
+    font-size: 34px;
+  }
+
+  .device > .money {
+    grid-area: 2 / 2;
+    align-content: start;
+  }
+
+  .money .button, .lot-costs .button {
+    justify-self: start;
+  }
+}
+
 /* A saved lot. */
 .lot {
   gap: 20px;

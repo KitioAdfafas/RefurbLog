@@ -8,6 +8,7 @@ from refurblog.device_form import FOLDED, fields_of, new_fields, read_device, re
 from refurblog.device_store import add_device, change_device, delete_device
 from refurblog.models import CONDITIONS, DRIVE_TYPES, GRADES, STATUSES, TYPES, Device
 from refurblog.once import form_key, new_key
+from refurblog.sums import DeviceSums, device_sums
 
 devices = Blueprint("devices", __name__, url_prefix="/devices")
 
@@ -89,7 +90,8 @@ def status(device_id: int):
 def delete(device_id: int):
     """Ask first, then delete the device for good."""
     if request.method != "POST":
-        return render_template("device_delete.html", device=_device_or_404(device_id))
+        device = _device_or_404(device_id)
+        return render_template("device_delete.html", device=device, sums=_sums(device))
     # After a double tap the device is already gone, which is what was asked for.
     delete_device(get_db(), device_id)
     return redirect(url_for("pages.home"))
@@ -122,8 +124,12 @@ def _typed() -> dict[str, str]:
     return {name: request.form.get(name, "") for name in new_fields(home_currency())}
 
 
+def _sums(device: Device) -> DeviceSums:
+    return device_sums([device], home_currency())[device.id]
+
+
 def _device_page(device: Device, typed: dict, errors: dict) -> str:
-    return render_template("device.html", device=device, typed=typed, errors=errors)
+    return render_template("device.html", device=device, sums=_sums(device), typed=typed, errors=errors)
 
 
 def _edit_page(device: Device, typed: dict, errors: dict) -> str:

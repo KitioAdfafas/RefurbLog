@@ -66,6 +66,11 @@ def money_text(cents: int, currency: str = "") -> str:
     return f"{text} {currency}".rstrip()
 
 
+def signed_text(cents: int, currency: str = "") -> str:
+    """A profit such as "+85 EUR", or a loss such as "-15 EUR"."""
+    return ("+" if cents > 0 else "") + money_text(cents, currency)
+
+
 def rate_text(rate: int) -> str:
     """A rate such as "61.5"."""
     whole, part = divmod(rate, RATE_ONE)
