@@ -7,7 +7,6 @@ from datetime import date
 
 from refurblog.device_text import device_name
 from refurblog.models import STATUSES, TYPES, Device, Lot
-from refurblog.money import home_shares, to_home
 
 GROUPS = {"": "None", "lot": "Lot", "status": "Status", "type": "Type"}
 SORTS = {"": "Newest", "price": "Price", "days": "Days unsold"}
@@ -44,24 +43,6 @@ def read_view(args: Mapping[str, str]) -> View:
     """The view in an address. An unknown choice is the usual one."""
     group, sort = args.get("group", ""), args.get("sort", "")
     return View(args.get("q", "").strip(), group if group in GROUPS else "", sort if sort in SORTS else "")
-
-
-def home_prices(devices: list[Device], home: str) -> dict[int, int | None]:
-    """The price of every device in the home currency, by its id. It needs all devices of a lot."""
-    prices, lots = {}, {}
-    for device in devices:
-        if device.lot:
-            lots.setdefault(device.lot, []).append(device)
-        elif device.price_cents is None:
-            prices[device.id] = None
-        else:
-            prices[device.id] = to_home(device.price_cents, device.currency, device.rate, home)
-    for lot, inside in lots.items():
-        # In the order of the lot, so that every page rounds the same way.
-        inside.sort(key=lambda device: device.id)
-        shares = home_shares([device.price_cents for device in inside], lot.currency, lot.rate, home)
-        prices |= {device.id: share for device, share in zip(inside, shares)}
-    return prices
 
 
 def bought_on(device: Device) -> date | None:

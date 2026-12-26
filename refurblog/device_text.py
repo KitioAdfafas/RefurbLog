@@ -3,7 +3,8 @@
 from datetime import date
 
 from refurblog.models import DRIVE_TYPES, Device, Lot
-from refurblog.money import home_shares, money_text, to_home
+from refurblog.money import money_text
+from refurblog.sums import home_prices
 
 
 def device_name(device: Device) -> str:
@@ -50,12 +51,8 @@ def price_text(device: Device, home: str) -> str:
     price = money_text(device.price_cents, currency)
     if currency == home:
         return price
-    if lot:
-        # All shares together, so that they add up to what the lot costs in the home currency.
-        shares = home_shares([other.price_cents for other in lot.devices], currency, lot.rate, home)
-        cents = shares[lot.devices.index(device)]
-    else:
-        cents = to_home(device.price_cents, currency, device.rate, home)
+    # All devices of a lot together, so that they add up to what the lot costs in the home currency.
+    cents = home_prices(lot.devices if lot else [device], home)[device.id]
     return f"{price} ({money_text(cents, home)})"
 
 

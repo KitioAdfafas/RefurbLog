@@ -7,9 +7,10 @@ from sqlalchemy.orm import selectinload
 from werkzeug.exceptions import HTTPException, InternalServerError, NotFound
 
 from refurblog.database import get_db, home_currency
-from refurblog.device_list import GROUPS, SORTS, arrange, bought_on, days_ago, home_prices, read_view
+from refurblog.device_list import GROUPS, SORTS, arrange, bought_on, days_ago, read_view
 from refurblog.device_store import today
 from refurblog.models import Device
+from refurblog.sums import home_prices
 
 pages = Blueprint("pages", __name__)
 
