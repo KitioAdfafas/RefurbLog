@@ -1,4 +1,5 @@
-{# The four numbers, and a bar with a part for every unsold device. Uses numbers, bar, currency, view, picked and today. #}
+{# The four numbers, and a bar with a part for every unsold device and one for the stock.
+   Uses numbers, bar, currency, view, picked and today. #}
 <section class="numbers{{ ' unasked' if not picked }}" aria-label="Overview">
   {% set tied_up = numbers.tied_up_shown | money_text(currency) %}
   <div class="stat tied{{ ' long' if tied_up | length > 12 }}{{ ' over' if numbers.tied_up | below_zero }}">
@@ -6,6 +7,8 @@
     <strong>{{ tied_up }}</strong>
     {% if numbers.tied_up | below_zero %}
     <small>Your parts brought in {{ numbers.tied_up | below_zero | money_text(currency) }} more than your devices cost.</small>
+    {% elif numbers.stock %}
+    <small class="wide">{{ numbers.in_devices_shown | money_text }} in devices, {{ numbers.stock | money_text }} in parts</small>
     {% endif %}
     {% if numbers.without_price %}
     <small>{{ "1 device has" if numbers.without_price == 1 else numbers.without_price ~ " devices have" }} no price yet</small>
@@ -19,26 +22,43 @@
   <div class="stat">
     <span>Profit in {{ today.strftime("%B") }}</span>
     <strong>{{ numbers.profit | signed_text(currency) }}</strong>
-    <small>{{ numbers.sold }} device{{ "s" if numbers.sold != 1 }} sold</small>
+    <small>{{ numbers.sold }} device{{ "s" if numbers.sold != 1 }}
+      {%- if numbers.sold_parts %}, {{ numbers.sold_parts }} part{{ "s" if numbers.sold_parts != 1 }}{% endif %} sold</small>
   </div>
   <div class="stat">
     <span>To order</span>
     <strong>{{ numbers.to_order }} part{{ "s" if numbers.to_order != 1 }}</strong>
+    {% if numbers.to_order %}
+    {% set some_known = numbers.to_order > numbers.planned_unknown %}
+    <small>
+      {%- if some_known %}{{ numbers.planned | money_text(currency) }} planned{% endif %}
+      {%- if numbers.planned_unknown %}{{ ", " if some_known }}{{ numbers.planned_unknown }} without a price{% endif -%}
+    </small>
+    {% endif %}
   </div>
+  {% if numbers.in_devices | below_zero and not numbers.tied_up | below_zero %}
+  {# On a line of its own, so that the numbers stay beside each other. #}
+  <p class="wide">The parts you took out were worth {{ numbers.in_devices | below_zero | money_text(currency) }} more than {{ "you spent on your devices so far" if numbers.without_price else "your devices cost" }}.</p>
+  {% endif %}
   {% if bar %}
-  {# The Tab key skips the parts, because the list below has the same devices. #}
-  <svg class="tied-bar" role="group" aria-label="Money tied up, by device">
+  {# The Tab key skips the bar, because the list below has the same devices, and the header leads to the parts. #}
+  <svg class="tied-bar" role="group" aria-label="Money tied up, by device{{ " and in parts" if numbers.stock }}">
     {% for part in bar %}
     {% set device = part.device %}
-    {% set label = (device | device_name) ~ ", " ~ (part.cents | money_text(currency)) ~ ", " ~ STATUSES[device.status] %}
+    {% set name = device | device_name if device else "Parts" %}
+    {% if device %}
     <a class="part status-{{ device.status }}{{ ' open' if part.is_open }}" href="{{ url_for('pages.home', device=device.id, group=view.group or None, sort=view.sort or None, _anchor='device-' ~ device.id) }}" tabindex="-1">
-      <title>{{ label }}</title>
+      <title>{{ name }}, {{ part.cents | money_text(currency) }}, {{ STATUSES[device.status] }}</title>
+    {% else %}
+    <a class="part stock" href="{{ url_for('parts.show_all') }}" tabindex="-1">
+      <title>Parts in stock{{ " or on the way" if numbers.on_the_way }}, {{ part.cents | money_text(currency) }}</title>
+    {% endif %}
       <svg x="{{ part.start }}" width="{{ part.width }}">
         <rect class="tap" width="100%" height="100%"/>
         <rect class="fill" height="100%"/>
         {% if part.has_room %}
         <g aria-hidden="true">
-          <text class="name" x="9" y="40">{{ device | device_name }}</text>
+          <text class="name" x="9" y="40">{{ name }}</text>
           <text x="9" y="59">{{ part.cents | money_text }}</text>
         </g>
         {% endif %}

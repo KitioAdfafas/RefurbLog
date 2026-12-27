@@ -95,7 +95,7 @@
       {% if numbers.stock %}
       <li>
         <a href="{{ url_for('parts.show_all') }}">
-          <span class="what">Parts in stock{{ " or on the way" if on_the_way }}</span>
+          <span class="what">Parts in stock{{ " or on the way" if numbers.on_the_way }}</span>
           <strong>{{ numbers.stock | money_text }}</strong>
         </a>
       </li>

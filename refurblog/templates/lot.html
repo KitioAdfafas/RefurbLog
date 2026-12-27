@@ -8,9 +8,10 @@
     <p>Bought {{ lot.bought_on | day_text }}</p>
   </div>
   <section class="payback" aria-label="Payback">
-    {% if sums.price is not none or sums.paid or lot.costs %}
+    {% if sums.price is not none or sums.paid or sums.got_back or lot.costs %}
     <p class="total"><span>Paid</span><strong>{{ sums.paid | money_text(home) }}</strong></p>
-    <p class="total"><span>Got back</span><strong>{{ sums.got_back | money_text(home) }}</strong></p>
+    <p class="total"><span>Got back</span><strong>{{ sums.got_back | money_text(home) }}</strong>
+      {%- if sums.parts_back %}<small>{{ sums.parts_back | money_text(home) }} of that from parts</small>{% endif %}</p>
     {% endif %}
     {% if sums.price is none %}
     <p class="hint">No price noted</p>
@@ -22,7 +23,7 @@
     {% else %}
     <p class="balance">All paid back</p>
     {% endif %}
-    {% if sums.sold %}
+    {% if sums.sold or sums.sold_parts %}
     <p class="amount-line"><span>Profit so far</span><strong>{{ sums.profit | signed_text(home) }}</strong></p>
     {% endif %}
   </section>
@@ -69,6 +70,9 @@
     {% endif %}
     {% if sums.price is not none or sums.paid or lot.costs %}
     <p class="amount-line"><span>Devices' own costs</span><strong>{{ sums.own_costs | money_text(home) }}</strong></p>
+    {% endif %}
+    {% if sums.parts %}
+    <p class="amount-line"><span>Parts from outside</span><strong>{{ sums.parts | money_text(home) }}</strong></p>
     {% endif %}
     <a class="button quiet" href="{{ url_for('costs.add', lot_id=lot.id) }}">Add cost</a>
   </div>

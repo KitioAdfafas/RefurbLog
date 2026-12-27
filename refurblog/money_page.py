@@ -25,14 +25,11 @@ def show():
     general = db.scalars(select(Cost).where(Cost.device_id.is_(None), Cost.lot_id.is_(None))).all()
     currency = home_currency()  # Every call is one more read.
     unsold = [device for device in devices if is_unsold(device)]
-    # Its price counts from the day it was ordered, so it is not in stock yet.
-    on_the_way = any(part.state == "ordered" and part.device_id is None for part in parts)
     return render_template(
         "money.html",
         currency=currency,
         months=months(devices, general, currency, parts),
         numbers=four_numbers(devices, currency, today(), parts),
         unsold=unsold,
-        on_the_way=on_the_way,
         sums=device_sums(unsold, currency),
     )

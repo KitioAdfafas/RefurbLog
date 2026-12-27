@@ -96,7 +96,7 @@
 <h1>Devices</h1>
 <div id="list">
   <section class="card form">
-    {% if has_any %}
+    {% if has_pile %}
     <p>No devices in the list. The ones for parts are on the page <a href="{{ url_for('parts.show_all') }}">Parts</a>.</p>
     {% else %}
     <p>No devices yet.</p>

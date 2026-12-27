@@ -161,6 +161,7 @@ class Numbers:
     without_price: int  # unsold devices, whose price is missing in `tied_up`
     tied_up: int
     stock: int  # in `tied_up`
+    on_the_way: bool  # if some of `stock` is only ordered, because its price counts from that day
     profit: int
     sold: int
     sold_parts: int
@@ -465,13 +466,15 @@ def four_numbers(devices: Iterable[Device], home: str, today: date, parts: Itera
     sold = [device for device in devices if device.sold_on is not None and _month(device.sold_on) == _month(today)]
     sold_parts = [part for part in parts if part.state == "sold" and _month(part.state_on) == _month(today)]
     to_order = [part for part in parts if part.state == "to_order"]
-    stock = sum(cents for _, cents in stock_of(parts, home))
+    stock_parts = stock_of(parts, home)
+    stock = sum(cents for _, cents in stock_parts)
     return Numbers(
         unsold=len(unsold),
         ready=sum(device.status in ("ready", "listed") for device in unsold),
         without_price=sum(not sums[device.id].has_price for device in unsold),
         tied_up=sum(sums[device.id].cost for device in unsold) + stock,
         stock=stock,
+        on_the_way=any(part.state == "ordered" for part, _ in stock_parts),
         profit=sum(sums[device.id].profit for device in sold) + sum(part_profit(part, home) for part in sold_parts),
         sold=len(sold),
         sold_parts=len(sold_parts),

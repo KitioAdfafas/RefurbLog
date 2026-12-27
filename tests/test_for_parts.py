@@ -519,3 +519,62 @@ def test_a_kept_device_can_be_moved(app, shop):
     change_status(shop, 4, status="kept")
     to_pile(shop)
     assert saved(app, 4)["status"] == "for_parts"
+
+
+# The lot page
+
+
+def lot_page(client):
+    return words(client.get("/lots/1"))
+
+
+def test_lot_page_of_the_example(shop):
+    strip(shop)
+    to_pile(shop)
+    for device_id, price in ((1, "120"), (2, "100"), (3, "70")):
+        sell(shop, device_id, price=price)
+    page = lot_page(shop)
+    assert "Paid 140 EUR Got back 290 EUR 150 ahead Profit so far +160 EUR" in page
+    # Its parts only moved inside the lot, so there is nothing to say about them.
+    assert "Devices' own costs 0 EUR Add cost" in html.unescape(page) and "from parts" not in page
+
+
+def test_lot_page_with_parts(shop):
+    strip(shop)
+    add_part(shop, name="Battery", where="here", price="35", device=LATITUDE)
+    page = html.unescape(lot_page(shop))
+    assert "Paid 175 EUR Got back 0 EUR 175 to go" in page and "from parts" not in page
+    assert "Devices' own costs 0 EUR Parts from outside 35 EUR Add cost" in page
+    step(shop, "put-in", 3)
+    # What a device outside the lot paid for a part is money back, but not while the part is in stock.
+    add_part(shop, name="Screen", kind="screen", where="installed", device=ACER)
+    step(shop, "take-out", 4, price="25")
+    assert "Got back 0 EUR 175 to go" in lot_page(shop)
+    outside = new_device(shop, "Pixel 6a", "60")
+    step(shop, "put-in", 4, device=str(outside))
+    assert "Paid 175 EUR Got back 25 EUR 25 EUR of that from parts 150 to go" in lot_page(shop)
+    to_pile(shop)
+    for device_id, price in ((1, "120"), (2, "100"), (3, "80")):
+        sell(shop, device_id, price=price)
+    page = html.unescape(lot_page(shop))
+    assert "Paid 175 EUR Got back 325 EUR 25 EUR of that from parts 150 ahead" in page
+    assert "Parts from outside 35 EUR" in page
+    assert " style=" not in shop.get("/lots/1").text
+
+
+def test_lot_page_with_only_a_part_sold(shop):
+    # Its profit counts for the lot, because the part came out of it.
+    step(shop, "take-out", 1, price="15", taken_on="2026-12-25")
+    step(shop, "sale", 1, price="25", sold_on="2026-12-25")
+    assert (
+        "Paid 140 EUR Got back 25 EUR 25 EUR of that from parts 115 to go Profit so far +10 EUR"
+    ) in lot_page(shop)
+
+
+def test_lot_page_without_a_price_names_what_came_back(owner):
+    add_lot(owner, models=["Old Acer"], price="")
+    add_part(owner, name="SSD", where="installed", device="1")
+    assert "Paid" not in lot_page(owner)
+    outside = new_device(owner, "Pixel 6a", "60")
+    step(owner, "take-out", 1, price="15", device=str(outside))
+    assert "Paid 0 EUR Got back 15 EUR 15 EUR of that from parts No price noted" in lot_page(owner)

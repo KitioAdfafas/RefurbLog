@@ -3,9 +3,12 @@ import re
 from datetime import date
 
 import pytest
-from conftest import add_cost, add_device, add_lot, change_status, first_start, sell
+from conftest import add_cost, add_device, add_lot, add_part, change_status, first_start, sell, words
+from test_part_sales import bought, sell_part, stocked, to_pile
+from test_parts import lists, plain, step
 
 from refurblog.models import PICK_STATUSES
+from refurblog.money import to_home
 from refurblog.sums import bar_parts
 
 
@@ -249,3 +252,301 @@ def test_name_shows_as_typed(owner, model):
     add_device(owner, model=model, price="30", currency="EUR")
     assert labels(owner) == [f"{model}, 30 EUR, Arrived"]
     assert "<script>" not in block(owner) and " style=" not in owner.get("/").text
+
+
+# With parts
+
+
+def whole_bar(client, address="/"):
+    """The label, the link and the width of every part of the bar, also of the stock. They have to fill it."""
+    drawn = re.findall(
+        r'<a class="part ([^"]*)" href="([^"]*)" tabindex="-1">\s*<title>([^<]*)</title>\s*<svg x="([\d.]+)%" width="([\d.]+)%"',
+        block(client, address), re.S,
+    )
+    assert len(drawn) == block(client, address).count("<a ")
+    end = 0
+    for *_, x, width in drawn:
+        assert hundredths(x) == end and hundredths(width) > 0
+        end += hundredths(width)
+    assert end == (10000 if drawn else 0)
+    return [(classes, html.unescape(label), html.unescape(href), width) for classes, href, label, _, width in drawn]
+
+
+@pytest.fixture
+def with_parts(owner):
+    """The lot of 4 laptops for 35 EUR each. The Old Acer is for parts, and gave an SSD and RAM to two others.
+
+    One SSD was sold, RAM for 20 EUR is in stock, and a battery is still to order.
+    """
+    add_lot(owner)
+    add_cost(owner, "/lots/1", price="20")
+    for part_id, name, price, device in ((1, "SSD", "15", "1"), (2, "RAM", "10", "2")):
+        add_part(owner, name=name, where="installed", device="4")
+        stocked(owner, part_id, price, device=device)
+    to_pile(owner)
+    change_status(owner, 2, status="ready")
+    sell_part(owner, bought(owner, "20", name="SSD 128 GB"), price="30")
+    bought(owner, "20")
+    add_part(owner, price="35", device="1")
+    return owner
+
+
+def test_dashboard_with_parts(with_parts):
+    assert numbers(with_parts) == (
+        "Tied up 150 EUR 130 in devices, 20 in parts Unsold 3 devices unsold 1 ready to sell "
+        "Profit in December +10 EUR 0 devices, 1 part sold To order 1 part 35 EUR planned"
+    )
+    assert " style=" not in with_parts.get("/").text
+
+
+def test_planned_part_without_a_price_is_named(owner):
+    add_part(owner, name="Screen")
+    add_device(owner)
+    for more, text in (
+        ({}, "1 part 1 without a price"),
+        ({"price": "35"}, "2 parts 35 EUR planned, 1 without a price"),
+        ({"device": "1"}, "3 parts 35 EUR planned, 2 without a price"),
+    ):
+        if more:
+            add_part(owner, **more)
+        assert numbers(owner).endswith(f"To order {text}")
+        # The shopping list says the same.
+        assert list(lists(owner)) == [f"To order {re.sub('^[0-9]+ parts? ', '', text)}"]
+
+
+def test_stock_is_the_last_part_of_the_bar(with_parts):
+    assert whole_bar(with_parts) == [
+        ("status-ready", 'Aspire 3 17", 45 EUR, Ready', "/?device=2#device-2", "30.00"),
+        ("status-arrived", 'Dell 14", 50 EUR, Arrived', "/?device=1#device-1", "33.33"),
+        ("status-arrived open", "Latitude E5430, 35 EUR, Arrived", "/?device=3#device-3", "23.33"),
+        ("stock", "Parts in stock, 20 EUR", "/parts", "13.34"),
+    ]
+    assert re.findall(r"<text[^>]*>([^<]*)</text>", block(with_parts))[-2:] == ["Parts", "20"]
+    # It stays there in every view, and has its own gray.
+    assert whole_bar(with_parts, "/?group=status&sort=price&q=dell")[-1][1:3] == ("Parts in stock, 20 EUR", "/parts")
+    assert re.search(r"\.part\.stock \{\s*--fill: #D3DCE4;", with_parts.get("/static/app.css").text)
+
+
+def test_part_on_its_way_to_the_stock_is_in_the_bar(owner):
+    add_device(owner, price="60", currency="EUR")
+    add_part(owner, where="ordered", price="40", device="1")
+    assert [label for _, label, *_ in whole_bar(owner)] == ['Dell 14", 100 EUR, Arrived']
+    # The one for the Dell is on its way, but not to the stock.
+    add_part(owner, where="here", price="5")
+    assert whole_bar(owner)[-1][1] == "Parts in stock, 5 EUR"
+    add_part(owner, where="ordered", price="20")
+    assert "Tied up 125 EUR 100 in devices, 25 in parts" in numbers(owner)
+    assert whole_bar(owner)[-1] == ("stock", "Parts in stock or on the way, 25 EUR", "/parts", "20.00")
+
+
+def test_bar_with_a_device_below_zero(owner):
+    for model, price in (("Old Acer", "35"), ("Aspire", "60")):
+        add_device(owner, model=model, price=price, currency="EUR")
+    add_part(owner, name="SSD", where="installed", device="1")
+    stocked(owner, price="40")
+    # The Acer cost 5 EUR less than its SSD was worth, so only 55 are left in the two devices.
+    assert "Tied up 95 EUR 55 in devices, 40 in parts Unsold 2 devices" in numbers(owner)
+    assert [(label, width) for _, label, _, width in whole_bar(owner)] == [
+        ("Aspire, 60 EUR, Arrived", "60.00"), ("Parts in stock, 40 EUR", "40.00"),
+    ]
+
+
+def test_devices_whose_parts_were_worth_more_than_they_cost(owner):
+    add_device(owner, model="Old Acer")
+    add_part(owner, name="SSD", where="installed", device="1")
+    stocked(owner, price="40")
+    assert "Tied up 0 EUR 0 in devices, 40 in parts 1 device has no price yet Unsold 1 device" in numbers(owner)
+    assert numbers(owner).endswith(
+        "The parts you took out were worth 40 EUR more than you spent on your devices so far."
+    )
+    add_cost(owner, price="35")
+    change_status(owner, 1, status="kept")
+    add_device(owner, model="Latitude", price="35", currency="EUR")
+    add_part(owner, name="RAM", where="installed", device="2")
+    stocked(owner, 2, price="37.50")
+    assert "Tied up 75 EUR 0 in devices, 77.50 in parts Unsold 1 device" in numbers(owner)
+    assert numbers(owner).endswith("The parts you took out were worth 2.50 EUR more than your devices cost.")
+    # Below 0 as a whole, there is nothing to split.
+    for part_id in (1, 2):
+        sell_part(owner, part_id, price="50")
+    assert "Tied up 0 EUR Your parts brought in 2.50 EUR more than your devices cost. Unsold" in numbers(owner)
+    assert "took out" not in numbers(owner)
+    assert whole_bar(owner) == []
+
+
+def test_profit_counts_sold_parts(example):
+    sell_part(example, bought(example, "20"), price="25")
+    assert "Profit in December +190 EUR 3 devices, 1 part sold" in numbers(example)
+    sell_part(example, bought(example, "20"), price="12.50")
+    assert "Profit in December +182.50 EUR 3 devices, 2 parts sold" in numbers(example)
+
+
+def test_part_sold_in_another_month_is_not_named(example):
+    sell_part(example, bought(example, "20"), price="25", sold_on="2026-11-30")
+    assert "Profit in December +185 EUR 3 devices sold" in numbers(example)
+
+
+def test_dashboard_without_parts_is_the_same(example):
+    before = block(example)
+    # Only the number of parts to order, as it always was.
+    assert re.findall(r"[^<>]*\bparts?\b[^<>]*", re.sub(r"<[^>]*>", "<>", before)) == ["0 parts"]
+    assert "stock" not in before and "planned" not in before and [part["label"] for part in bar(example)] == [
+        "Old Acer, 35 EUR, Arrived"
+    ]
+    # Parts that are in a device and cost nothing are not named either.
+    add_part(example, name="Battery", where="installed", device="4", health="weak")
+    assert block(example) == before
+
+
+@pytest.mark.parametrize(("fields", "text", "parts_of_the_bar"), [
+    ({"price": "35"}, "Tied up 0 EUR Unsold 0 devices unsold 0 ready to sell {profit} To order 1 part 35 EUR planned", []),
+    ({}, "Tied up 0 EUR Unsold 0 devices unsold 0 ready to sell {profit} To order 1 part 1 without a price", []),
+    ({"where": "here", "price": "20"}, (
+        "Tied up 20 EUR 0 in devices, 20 in parts Unsold 0 devices unsold 0 ready to sell {profit} To order 0 parts"
+    ), [("stock", "Parts in stock, 20 EUR", "/parts", "100.00")]),
+    ({"where": "ordered", "price": "20"}, (
+        "Tied up 20 EUR 0 in devices, 20 in parts Unsold 0 devices unsold 0 ready to sell {profit} To order 0 parts"
+    ), [("stock", "Parts in stock or on the way, 20 EUR", "/parts", "100.00")]),
+])
+def test_numbers_with_only_parts(owner, fields, text, parts_of_the_bar):
+    assert 'class="numbers' not in owner.get("/").text
+    add_part(owner, **fields)
+    assert numbers(owner) == text.format(profit="Profit in December 0 EUR 0 devices sold")
+    assert whole_bar(owner) == parts_of_the_bar and ("<svg" in block(owner)) == bool(parts_of_the_bar)
+    # There is no device in the For parts pile either.
+    page = owner.get("/")
+    assert "No devices yet." in words(page) and "No devices in the list." not in words(page)
+    assert 'href="/devices/add">Add device</a>' in page.text
+
+
+def test_only_a_sold_part(owner):
+    sell_part(owner, bought(owner, "20"), price="30")
+    assert "Profit in December +10 EUR 0 devices, 1 part sold" in numbers(owner)
+    assert "Tied up 0 EUR Unsold" in numbers(owner) and "<svg" not in block(owner)
+
+
+# The same numbers on every page
+
+
+def cents(text):
+    """An amount on a page as whole cents, such as 738050 for "7,380.50"."""
+    whole, _, part = text.replace(",", "").partition(".")
+    return int(whole + part.ljust(2, "0"))
+
+
+def found(pattern, text):
+    """What the pattern finds, or an empty text."""
+    match = re.search(pattern, text)
+    return match[1] if match else ""
+
+
+def rows_of(page):
+    """The name and the amount of every line in a piece of the Money page."""
+    rows = re.findall(r'<span class="what">([^<]*)</span>.*?<strong>([^<]*)</strong>', page, re.S)
+    return [(html.unescape(name), amount) for name, amount in rows]
+
+
+def compare_tied_up(client):
+    """The amount, how it is split, the hints, and every device and the stock."""
+    home, page = numbers(client).split("Tied up ")[1], client.get("/money").text.split('class="card tied-up"')[1]
+    money = plain(page).split("Tied up ")[1]
+    for pattern in (
+        r"^(\S+ \w+)", r"(\S+ in devices, \S+ in parts)", r"(Your parts brought in .*? cost\.)",
+        r"(The parts you took out were worth .*? (?:cost|so far)\.)",
+    ):
+        assert found(pattern, home) == found(pattern, money), pattern
+    assert found(r"Unsold (\d+)", home) == found(r"(\d+|No) unsold device", money).replace("No", "0")
+    assert found(r"(\d+) devices? ha(?:s|ve) no price", home) == found(r"(\d+) without a price", money)
+    # The bar leaves out what is 0. The lot page only has its own devices.
+    in_bar = [re.match(r"(.*?), (\S+) (?:EUR|MKD)", label).groups() for _, label, *_ in whole_bar(client)]
+    assert sorted(in_bar) == sorted((name, amount) for name, amount in rows_of(page) if amount not in ("", "0"))
+    lot = client.get("/lots/1").text
+    in_lot = re.findall(r'<strong>([^<]*)</strong>\s*<span class="amount"><span class="unseen">Cost </span>([^<]*)<', lot)
+    assert len(in_lot) == lot.count(">Cost </span>")
+    assert {(html.unescape(name), amount) for name, amount in in_lot} <= set(rows_of(page))
+
+
+def compare_profit(client):
+    """The profit of December, and how many devices and parts were sold in it."""
+    _, *december = client.get("/money").text.split("<h2>December 2026</h2>")
+    month = re.split("General costs|Thrown away parts|</section>", december[0])[0] if december else ""
+    assert found(r"Profit in December (\S+)", numbers(client)) == (found(r"Profit (\S+)", plain(month)) or "0")
+    devices, parts = month.count('href="/devices/'), month.count('href="/parts/')
+    text = f"{devices} device{'s' if devices != 1 else ''}"
+    if parts:
+        text += f", {parts} part{'s' if parts != 1 else ''}"
+    assert f" {text} sold To order" in numbers(client)
+
+
+def compare_pages(client):
+    """Check that the pages say the same. Returns what is tied up, the profit, and the three amounts of the lot."""
+    compare_tied_up(client)
+    compare_profit(client)
+    home, lot = numbers(client), words(client.get("/lots/1"))
+    [to_order] = [title for title in lists(client) if title.startswith("To order")]
+    planned = found(r"To order \d+ parts? ?(.*?)(?: The parts you took out|$)", home)
+    assert planned == to_order.removeprefix("To order").strip()
+    # Below 0, the page shows 0 and says how much is missing.
+    tied_up = cents(found(r"Tied up (\S+)", home)) - cents(found(r"brought in (\S+)", home) or "0")
+    return (
+        tied_up, cents(found(r"Profit in December \+?(\S+)", home)),
+        cents(found(r"Paid (\S+)", lot)), cents(found(r"Got back (\S+)", lot)),
+        cents(found(r"Profit so far \+?(\S+)", lot) or "0"),
+    )
+
+
+@pytest.mark.parametrize("currency", ["EUR", "MKD"])
+def test_every_page_has_the_same_numbers(client, currency):
+    """All of it belongs to one lot, except for parts in stock that never were in its devices.
+
+    So the lot is always ahead by its profit minus what is still tied up in it.
+    """
+    first_start(client, currency=currency)
+    euros = {} if currency == "EUR" else {"currency": "EUR", "rate": "61.4949", "rate_for": "EUR"}
+
+    def check(tied_up, profit, outside="0"):
+        seen_tied_up, seen_profit, paid, got_back, lot_profit = compare_pages(client)
+        other = to_home(cents(outside), "EUR", 61_494_900, currency)
+        assert got_back - paid == lot_profit - (seen_tied_up - other)
+        assert seen_profit == lot_profit
+        if currency == "EUR":
+            assert (seen_tied_up, seen_profit) == (cents(tied_up), cents(profit))
+
+    add_lot(client, **{"price": "100.01"} | euros)
+    add_cost(client, "/lots/1", price="20", **euros)
+    check("120.01", "0")
+    # The Acer cost 30.01, so it is below 0 now.
+    add_part(client, name="SSD", where="installed", device="4")
+    stocked(client, 1, "33.33", **euros)
+    check("120.01", "0")
+    add_part(client, name="RAM", where="installed", device="3")
+    stocked(client, 2, "17.77", device="1", **euros)
+    check("120.01", "0")
+    add_part(client, name="Screen", where="ordered", price="25", **euros)
+    check("145.01", "0", outside="25")
+    add_part(client, where="ordered", price="35", device="2", **euros)
+    add_part(client, name="Fan", price="12.50", **euros)
+    add_part(client, name="Keyboard", device="3")
+    check("180.01", "0", outside="25")
+    sell_part(client, 1, "40", **euros)
+    check("146.68", "6.67", outside="25")
+    sell(client, 1, price="120", **euros)
+    check("98.91", "78.90", outside="25")
+    # The battery on its way to the Aspire is not in the profit, and goes to stock.
+    sell(client, 2, price="100", **euros)
+    check("68.91", "148.90", outside="60")
+    sell(client, 3, price="70", **euros)
+    check("56.68", "206.67", outside="60")
+    assert "The parts you took out were worth" in numbers(client)
+    # Only the Acer is left, for less than nothing.
+    for part_id in (3, 4):
+        assert step(client, "cancel", part_id, lost="0").status_code == 302
+    check("-3.32", "206.67")
+    assert "Tied up 0 " in numbers(client) and "Your parts brought in" in numbers(client)
+    # Devices without a price count with what is known.
+    for model in ("Unknown", "Only costs"):
+        add_device(client, model=model)
+    add_cost(client, "/devices/6", price="50", **euros)
+    bought(client, "10", **euros)
+    assert "2 devices have no price yet" in numbers(client)
+    compare_pages(client)

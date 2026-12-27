@@ -31,9 +31,9 @@ BAR_PLACES = {status: place for place, statuses in enumerate(BAR_COLORS) for sta
 
 @dataclass(frozen=True)
 class BarPart:
-    """An unsold device in the bar. `start` and `width` are texts such as "12.50%"."""
+    """An unsold device in the bar, or the stock without one. `start` and `width` are texts such as "12.50%"."""
 
-    device: Device
+    device: Device | None
     cents: int
     start: str
     width: str
@@ -59,10 +59,12 @@ def home():
     # The search can leave out the device that was open.
     picked = asked if any(asked in group.devices for group in groups) else None
     opened = picked or (groups[0].devices[0] if groups else None)
+    numbers = four_numbers(everything, currency, day, parts)
     return render_template(
         "home.html",
         has_devices=bool(devices),
-        has_any=bool(everything),  # also in the For parts pile
+        has_any=bool(everything or parts),
+        has_pile=bool(everything),  # asked while the list is empty, so all of them are in the For parts pile
         view=view,
         currency=currency,
         sums=sums,
@@ -70,26 +72,30 @@ def home():
         asked=asked,
         picked=picked,
         opened=opened,
-        numbers=four_numbers(everything, currency, day, parts),
-        bar=tied_up_bar(devices, sums, opened),
+        numbers=numbers,
+        bar=tied_up_bar(devices, sums, opened, numbers.stock),
         today=day,
     )
 
 
-def tied_up_bar(devices: list[Device], sums: Mapping[int, DeviceSums], opened: Device | None) -> list[BarPart]:
-    """Every unsold device, as wide as its cost. One that is too thin to see has no part, such as a free one.
+def tied_up_bar(
+    devices: list[Device], sums: Mapping[int, DeviceSums], opened: Device | None, stock: int
+) -> list[BarPart]:
+    """Every unsold device, as wide as its cost, and then the stock. One that is too thin to see has no part,
+    such as a free one.
 
     The same goes for one whose parts were worth more than it cost.
     """
     unsold = [device for device in devices if is_unsold(device)]
     unsold.sort(key=lambda device: (BAR_PLACES[device.status], -sums[device.id].cost))
-    parts = bar_parts([sums[device.id].break_even for device in unsold])
+    amounts = [*((device, sums[device.id].break_even) for device in unsold), (None, stock)]
+    parts = bar_parts([cents for _, cents in amounts])
     return [
         BarPart(
-            device, sums[device.id].cost, _percent(start), _percent(width),
-            _has_room(width, sums[device.id].cost), device is opened,
+            device, cents, _percent(start), _percent(width),
+            _has_room(width, cents), device is not None and device is opened,
         )
-        for device, (start, width) in zip(unsold, parts)
+        for (device, cents), (start, width) in zip(amounts, parts)
         if width
     ]
 
