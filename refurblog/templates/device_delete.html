@@ -12,7 +12,10 @@
     its <a href="{{ url_for('parts.show', part_id=part.id) }}">{{ part.name }}</a> {{ why }}
     {%- if not loop.last %}, and{% endif %}
     {%- endfor %}.</p>
-  <a class="button" href="{{ url_for('devices.show', device_id=device.id) }}">Keep it</a>
+  {% if can_be_for_parts(device) %}
+  <a class="button" href="{{ url_for('devices.for_parts', device_id=device.id) }}">Move to For parts</a>
+  {% endif %}
+  <a class="button{{ ' quiet' if can_be_for_parts(device) }}" href="{{ url_for('devices.show', device_id=device.id) }}">Keep it</a>
 </section>
 {% else %}
 <form class="card form" method="post" action="{{ url_for('devices.delete', device_id=device.id) }}">
@@ -34,6 +37,9 @@
   <p>Its share of the lot costs goes to the other {{ others ~ " devices" if others > 1 else "device" }}.</p>
   {% endif %}
   {% endif %}
+  {% for other in other_profits %}
+  <p>This also changes the profit of {{ other | device_name }} in {{ other.sold_on | month_text }}.</p>
+  {% endfor %}
   {% if device.sold_on %}
   <p>Its {{ sums.profit | gain_text(home_currency()) }} leaves {{ device.sold_on | month_text }}.</p>
   {% endif %}

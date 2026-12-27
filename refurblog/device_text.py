@@ -5,7 +5,7 @@ from datetime import date
 
 from refurblog.models import DRIVE_TYPES, HEALTHS, PART_KINDS, Cost, Device, Lot, Part
 from refurblog.money import money_text
-from refurblog.sums import cost_home, home_prices
+from refurblog.sums import PileRow, cost_home, home_prices
 
 
 def device_name(device: Device) -> str:
@@ -81,6 +81,15 @@ def part_place(part: Part) -> str:
     if part.state == "installed":
         return f"is in {part.device.name}"
     return {"in_stock": "is in stock", "sold": "was sold"}.get(part.state, "was thrown away")
+
+
+def pile_text(row: PileRow) -> str:
+    """What a device in the For parts pile cost and gave, such as "Cost 35, took out SSD and RAM"."""
+    names = [part.name for part in row.taken]
+    taken = "nothing taken out yet"
+    if names:
+        taken = f"took out {' and '.join(names) if len(names) < 3 else f'{len(names)} parts'}"
+    return f"{taken[0].upper()}{taken[1:]}" if row.left is None else f"Cost {money_text(row.cost)}, {taken}"
 
 
 def site_name(link: str) -> str:

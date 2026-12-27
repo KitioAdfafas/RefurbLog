@@ -20,7 +20,7 @@
     <p class="hint">Gets its number when it arrives.</p>
     {% endif %}
   </div>
-  {% if not device.sold_on %}
+  {% if not device.sold_on and device.status != "for_parts" %}
   <form class="field status-box" method="post" action="{{ url_for('devices.status', device_id=device.id) }}" novalidate>
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <label for="status">Change status</label>
@@ -50,6 +50,9 @@
   {% endif %}
   {% include "_money_part.html" %}
   {% include "_part_list.html" %}
+  {% if can_be_for_parts(device) %}
+  <a class="button quiet" href="{{ url_for('devices.for_parts', device_id=device.id) }}">Move to For parts</a>
+  {% endif %}
   {% include "_device_drawing.html" %}
   <dl>
     {{ detail("Type", TYPES[device.type]) }}

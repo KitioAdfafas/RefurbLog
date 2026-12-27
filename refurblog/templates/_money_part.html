@@ -14,7 +14,7 @@
   {% endif %}
   {% if sums.lines %}
   <p class="{{ 'amount-line' if device.sold_on else 'total' }}">
-    <span>{{ "Break-even price" if sums.has_price else "Costs so far" }}</span>
+    <span>{{ "Costs so far" if not sums.has_price else "Cost left" if device.status == "for_parts" and not device.sold_on else "Break-even price" }}</span>
     <strong>{{ sums.break_even | money_text(home) }}</strong>
   </p>
   {% if sums.cost | below_zero %}

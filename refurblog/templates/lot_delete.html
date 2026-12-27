@@ -6,7 +6,7 @@
 <form class="card form" method="post" action="{{ url_for('lots.delete', lot_id=lot.id) }}">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <h1>Delete {{ lot.name }}?</h1>
-  <p>Its {{ count ~ " devices stay" if count > 1 else "device stays" }} in your list
+  <p>Its {{ count ~ " devices stay" if count > 1 else "device stays" }}{{ " in your list" if "for_parts" not in lot.devices | map(attribute="status") }}
     {%- if price %}, {{ "each " if count > 1 }}with {{ price }}{% endif %}.</p>
   {% if lot.costs %}
   <p>{{ "Each gets its share of" if count > 1 else "It gets" }} the lot costs.</p>

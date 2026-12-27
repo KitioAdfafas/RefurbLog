@@ -35,7 +35,8 @@
         <strong>{{ device | device_name }}</strong>
         <span class="amount">
           {%- if own.profit is not none %}<span class="unseen">Profit </span><b>{{ own.profit | signed_text }}</b>
-          {%- elif own.lines %}<span class="unseen">Cost </span>{{ own.break_even | money_text }}{% endif -%}
+          {#- What is left of a device in the For parts pile only shows there. #}
+          {%- elif own.lines and device.status != "for_parts" %}<span class="unseen">Cost </span>{{ own.break_even | money_text }}{% endif -%}
         </span>
         <span class="state">{{ STATUSES[device.status] }}</span>
         <span class="small-number">{{ device.number or "" }}</span>

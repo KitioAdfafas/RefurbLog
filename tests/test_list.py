@@ -11,7 +11,7 @@ from werkzeug.datastructures import MultiDict
 from refurblog.cost_store import add_cost as save_cost
 from refurblog.database import get_db
 from refurblog.device_list import View, bought_on, days_ago, days_unsold, read_view
-from refurblog.device_store import today
+from refurblog.device_store import move_to_for_parts, today
 from refurblog.lot_store import LotDevice
 from refurblog.lot_store import add_lot as save_lot
 from refurblog.models import Device, Lot
@@ -241,6 +241,57 @@ def test_group_by_status_has_sold_last(owner):
     sell(owner, 1)
     change_status(owner, 2, status="kept")
     assert grouped(owner, group="status") == [("Arrived", ["Here"]), ("Kept", ["Mine"]), ("Sold", ["Gone"])]
+
+
+def for_parts(app, *device_ids):
+    with app.app_context():
+        assert all(move_to_for_parts(get_db(), device_id) for device_id in device_ids)
+
+
+@pytest.mark.parametrize("status", ["arrived", "kept"])
+def test_pile_leaves_the_list(app, shop, status):
+    change_status(shop, 1, status=status)
+    for_parts(app, 1)
+    assert names(shop) == ["iPad", "ThinkPad", "Pixel"]
+    for group in ("lot", "status", "type"):
+        assert "Dell 14" not in [name for _, inside in grouped(shop, group=group) for name in inside]
+        assert "For parts" not in [title for title, _ in grouped(shop, group=group)]
+    for q in ("dell", "december dell"):
+        assert "Nothing found for" in words(open_list(shop, q=q))
+    # Also not in the bar, and not open beside the list.
+    page = open_list(shop, device=1)
+    assert "Dell 14" not in page.text and " iPad " in panel(page)
+    assert "Dell 14 For parts" in words(shop.get("/lots/1"))
+
+
+def test_total_beside_the_lot_name(app, owner):
+    add_lot(owner)
+    add_cost(owner, "/lots/1", price="20")
+    for_parts(app, 4)
+    [(title, inside)] = grouped(owner, group="lot")
+    assert title == "December laptops 140 EUR" and "Old Acer" not in inside and len(inside) == 3
+    for_parts(app, 1, 2, 3)
+    assert grouped(owner, group="lot") == []
+
+
+def test_sold_device_of_the_pile_leaves_the_list_too(app, shop):
+    for_parts(app, 1)
+    sell(shop, 1)
+    assert names(shop) == ["iPad", "ThinkPad", "Pixel"] and "Dell 14" not in open_list(shop, device=1).text
+
+
+def test_only_the_pile_is_left(app, owner):
+    add_device(owner, model="Old Acer", price="35", currency="EUR")
+    for_parts(app, 1)
+    page = open_list(owner)
+    inside = page.text.split("<main>")[1]
+    assert "No devices in the list." in words(page) and "No devices yet." not in page.text
+    assert 'href="/parts">' in inside and 'href="/devices/add">Add device</a>' in inside
+    assert 'id="view"' not in inside and 'for="q"' not in page.text
+    # Its sale still counts in the numbers above the list.
+    assert "Unsold 0 devices" in words(page) and "35" not in words(page)
+    sell(owner, 1, price="45", sold_on=today().isoformat())
+    assert "+10 EUR 1 device sold" in words(open_list(owner))
 
 
 def test_sort_by_days_unsold(owner):

@@ -45,7 +45,7 @@
 </form>
 {% else %}
 <section class="card form">
-  <p>There is no device it can go into. It has to be here, and not sold.</p>
+  <p>There is no device it can go into. It has to be here, not sold and not in For parts.</p>
   <a class="button" href="{{ url_for('parts.show', part_id=part.id) }}">Back to the part</a>
 </section>
 {% endif %}

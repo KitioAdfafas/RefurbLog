@@ -1,4 +1,4 @@
-{# The fields to add or edit a device. Uses typed, errors, unfolded, number, lot and sold. #}
+{# The fields to add or edit a device. Uses typed, errors, unfolded, number, lot, sold and in_pile. #}
 {% from "_field_macros.html" import described, below, text_field, pick_field with context %}
 
 <fieldset class="field"{{ described("type", "") }}>
@@ -11,7 +11,9 @@
   {{ below("type", "") }}
 </fieldset>
 {{ text_field("model", "Model") }}
-{% if sold %}
+{% if in_pile %}
+<p>Its status is For parts. That is for good.</p>
+{% elif sold %}
 <p>Its status is Sold. To change that, <a href="{{ url_for('sales.undo', device_id=device.id) }}">undo the sale</a>.</p>
 {% else %}
 {{ pick_field("status", "Status", PICK_STATUSES) }}

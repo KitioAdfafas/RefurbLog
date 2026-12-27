@@ -7,8 +7,8 @@ from flask import Blueprint, Flask, Response, abort, redirect, render_template, 
 from sqlalchemy import select
 
 from refurblog.database import get_db, home_currency
-from refurblog.device_store import PartDoesNotFit, every_part, today
-from refurblog.device_text import kind_text, month_text, part_name, site_name
+from refurblog.device_store import PartDoesNotFit, every_device, every_part, today
+from refurblog.device_text import kind_text, month_text, part_name, pile_text, site_name
 from refurblog.lot_form import read_id
 from refurblog.models import HEALTHS, NOT_IN_YET, PART_KINDS, PART_STATES, Device, Part, PartMove
 from refurblog.money import money_text
@@ -38,7 +38,7 @@ from refurblog.part_store import (
     put_in,
     take_out,
 )
-from refurblog.sums import below_zero, part_list, part_values, stock_of, without_part
+from refurblog.sums import below_zero, part_list, part_values, pile_left, pile_of, stock_of, without_part
 
 parts = Blueprint("parts", __name__, url_prefix="/parts")
 
@@ -63,6 +63,7 @@ def init_parts(app: Flask) -> None:
     app.add_template_filter(kind_text)
     app.add_template_filter(part_name)
     app.add_template_filter(part_state)
+    app.add_template_filter(pile_text)
     app.add_template_filter(site_name)
     app.jinja_env.globals.update(
         HEALTHS=HEALTHS, NOT_IN_YET=NOT_IN_YET, PART_KINDS=PART_KINDS, PART_STATES=PART_STATES, WHERE=WHERE
@@ -77,8 +78,10 @@ def needs_warning(part: Part) -> bool:
 
 @parts.get("")
 def show_all():
-    """What is to order for all devices, what is on its way, what is in stock, and what is weak or dead."""
+    """What is to order for all devices, what is on its way, in stock, weak or dead, and the For parts pile."""
     everything, home = every_part(get_db()), home_currency()
+    devices = every_device(get_db(), everything)
+    pile = sorted(pile_of(devices, home), key=lambda row: row.sold_for is not None)
     return render_template(
         "parts.html",
         currency=home,
@@ -86,8 +89,10 @@ def show_all():
         coming=part_list(everything, ("ordered", "arrived"), home),
         stock=part_list(everything, ("in_stock",), home),
         weak=[part for part in everything if needs_warning(part)],
-        # One read for all names, and not one for every part.
-        devices={device.id: device for device in get_db().scalars(select(Device))} if everything else {},
+        devices={device.id: device for device in devices},
+        pile=pile,
+        # Without any price, nobody knows how much is left.
+        left=pile_left(pile) if any(row.left is not None and row.sold_for is None for row in pile) else None,
     )
 
 
@@ -96,7 +101,11 @@ def add():
     """Add a part. The address can say for which device and what kind."""
     if request.method != "POST":
         asked = request.args.get("device", ""), request.args.get("kind", "battery")
-        return _form_page(None, new_part(home_currency(), *asked), {})
+        fields = new_part(home_currency(), *asked)
+        device = get_db().get(Device, read_id(asked[0]) or 0)
+        if device and device.status == "for_parts":
+            fields["where"] = "installed"  # Nothing else fits there.
+        return _form_page(None, fields, {})
     values, errors = read_part(request.form, home_currency())
     if not errors:
         try:

@@ -178,7 +178,8 @@ class Numbers:
 class PileRow:
     """A device in the For parts pile, with the parts that were taken out of it.
 
-    `left` is its cost without them, but never below 0. It is empty if nobody knows what the device cost.
+    `left` is its cost without them. It is empty if nobody knows what the device cost. Neither is below 0, also
+    if a part went out for much and came back for little.
     """
 
     device: Device
@@ -408,7 +409,7 @@ def _pile_row(device: Device, sums: DeviceSums) -> PileRow:
     # The last line of a part that is not in it any more is what it was taken out for.
     taken = {line.part: -line.cents for line in sums.lines if line.part and line.part.device_id != device.id}
     left = max(sums.cost, 0) if sums.has_price else None
-    return PileRow(device, sums.cost + sum(taken.values()), tuple(taken), left, sums.sold_for)
+    return PileRow(device, max(sums.cost + sum(taken.values()), 0), tuple(taken), left, sums.sold_for)
 
 
 def pile_left(rows: Iterable[PileRow]) -> int:

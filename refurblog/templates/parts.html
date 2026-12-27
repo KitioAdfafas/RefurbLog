@@ -60,7 +60,7 @@
     </section>
     {% endif %}
   </div>
-  {% if stock.rows or weak %}
+  {% if stock.rows or weak or pile %}
   <div class="part-lists">
     {% if stock.rows %}
     <section class="card part-list">
@@ -76,6 +76,25 @@
         <li>
           <a class="what" href="{{ url_for('parts.show', part_id=part.id) }}">{{ part | part_name }}</a>
           <span class="note">In {{ devices[part.device_id] | device_name }}</span>
+        </li>
+        {% endfor %}
+      </ul>
+    </section>
+    {% endif %}
+    {% if pile %}
+    <section class="card part-list">
+      <h2>For parts{% if left is not none %} <span>{{ left | money_text(currency) }} left</span>{% endif %}</h2>
+      <ul class="part-rows">
+        {% for row in pile %}
+        <li>
+          <a class="what" href="{{ url_for('devices.show', device_id=row.device.id) }}">{{ row.device | device_name }}</a>
+          <strong>
+            {%- if row.sold_for is not none %}Sold for {{ row.sold_for | money_text(currency) }}
+            {%- elif row.left is none %}No price
+            {%- elif row.left %}{{ row.left | money_text(currency) }} left
+            {%- else %}Paid off{% endif -%}
+          </strong>
+          <span class="note">{{ row | pile_text }}</span>
         </li>
         {% endfor %}
       </ul>

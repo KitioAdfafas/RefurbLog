@@ -1129,6 +1129,11 @@ dd {
   font-size: 15px;
 }
 
+/* Without a button beside it, the text has the whole line. */
+.part-rows li:not(:has(.button)) .note {
+  grid-column: 1 / -1;
+}
+
 .shop {
   grid-area: shop;
   padding: 0 8px;
@@ -1204,6 +1209,11 @@ dd {
 
 .status-kept {
   --fill: #D5DDE4;
+  --edge: var(--quiet);
+}
+
+.status-for_parts {
+  --fill: var(--card);
   --edge: var(--quiet);
 }
 

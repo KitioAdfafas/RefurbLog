@@ -16,7 +16,7 @@
 {% endblock %}
 {% block content %}
 {# Every answer to the form below brings this again, so that its links keep the view. #}
-<div id="numbers">{% if has_devices %}{% include "_numbers.html" %}{% endif %}</div>
+<div id="numbers">{% if has_any %}{% include "_numbers.html" %}{% endif %}</div>
 {% if has_devices %}
 {# Everything typed or picked here loads the list again. Without JavaScript the Show button does. #}
 <form id="view" action="{{ url_for('pages.home') }}" hx-get="{{ url_for('pages.home') }}" hx-trigger="input delay:250ms, submit" hx-target="#list"
@@ -96,7 +96,11 @@
 <h1>Devices</h1>
 <div id="list">
   <section class="card form">
+    {% if has_any %}
+    <p>No devices in the list. The ones for parts are on the page <a href="{{ url_for('parts.show_all') }}">Parts</a>.</p>
+    {% else %}
     <p>No devices yet.</p>
+    {% endif %}
     <a class="button" href="{{ url_for('devices.add') }}">Add device</a>
   </section>
 </div>

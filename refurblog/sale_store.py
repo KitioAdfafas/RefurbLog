@@ -6,8 +6,15 @@ As in device_store, every function ends the read that is still open and then sta
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from refurblog.device_store import SaleDoesNotFit, check_sale, release_parts, set_values, start_change
-from refurblog.models import EXPECTED_COLUMNS, NOT_IN_YET, SALE_COLUMNS, Device
+from refurblog.device_store import (
+    SaleDoesNotFit,
+    check_sale,
+    release_parts,
+    set_values,
+    start_change,
+    waiting_state,
+)
+from refurblog.models import EXPECTED_COLUMNS, SALE_COLUMNS, Device
 from refurblog.rates import remember_rate
 
 
@@ -48,8 +55,7 @@ def sale_state(device: Device) -> str:
     """
     if device.sold_on is not None:
         return " ".join(str(getattr(device, name)) for name in SALE_COLUMNS)
-    waiting = [part for part in device.parts if part.state in NOT_IN_YET]
-    return " ".join(f"{part.id}:{'to_order' if part.state == 'to_order' else 'to_stock'}" for part in waiting)
+    return waiting_state(device)
 
 
 def _change(

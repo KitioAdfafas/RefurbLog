@@ -51,14 +51,18 @@ def sell(device_id: int):
 
 @sales.route("/sale/undo", methods=["GET", "POST"])
 def undo(device_id: int):
-    """Ask first, then take the sale back. The buyer probably had a reason, so it starts at Testing."""
+    """Ask first, then take the sale back. The buyer probably had a reason, so it starts at Testing.
+
+    One from the For parts pile goes back there, so that page asks for no status.
+    """
     device = _device_or_404(device_id)
     if device.sold_on is None:
         return _show(device_id)  # After a double tap this is already done.
     if request.method != "POST":
         return _undo_page(device, "testing", {})
     typed = Typed(request.form)
-    status = typed.pick("status", PICK_STATUSES, "Pick a status.")
+    in_pile = device.status == "for_parts"
+    status = device.status if in_pile else typed.pick("status", PICK_STATUSES, "Pick a status.")
     if typed.errors:
         return _undo_page(device, "testing", typed.errors), 422
     try:

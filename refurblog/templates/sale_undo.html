@@ -12,7 +12,11 @@
   <h1>Undo the sale of {{ device | device_name }}?</h1>
   <p>It was sold for {{ device.sold_cents | both_text(device.sold_currency, sums.sold_for, home) }} on {{ device.sold_on | day_text }}.</p>
   <p>Its {{ sums.profit | gain_text(home) }} leaves {{ device.sold_on | month_text }}. Its costs stay.</p>
+  {% if device.status == "for_parts" %}
+  <p>It goes back to For parts.</p>
+  {% else %}
   {{ pick_field("status", "New status", PICK_STATUSES) }}
+  {% endif %}
   <button class="button">Undo sale</button>
   <a class="button quiet" href="{{ url_for('devices.show', device_id=device.id) }}">Keep it</a>
 </form>

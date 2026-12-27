@@ -20,9 +20,10 @@ STATUSES = {
     "reserved": "Reserved",
     "kept": "Kept",
     "sold": "Sold",
+    "for_parts": "For parts",
 }
-# Only a sale makes a device sold, so no form offers that.
-PICK_STATUSES = {code: text for code, text in STATUSES.items() if code != "sold"}
+# Only a sale makes a device sold, and For parts is for good and asks first. So no form offers these two.
+PICK_STATUSES = {code: text for code, text in STATUSES.items() if code not in ("sold", "for_parts")}
 CONDITIONS = {"untested": "Untested", "working": "Working", "partly": "Partly working", "dead": "Dead"}
 GRADES = {
     "A": "Light marks or none",
@@ -65,8 +66,6 @@ DRIVE_TYPES = {"ssd": "SSD", "hdd": "HDD", "emmc": "eMMC", "none": "No drive"}
 
 # A device gets its number when it leaves these.
 NOT_HERE_YET = ("bought", "on_the_way")
-# The database already knows this one, but no page offers it yet.
-LATER_STATUSES = ("for_parts",)
 
 # What a device paid for on its own has. In a lot, these come from the lot, and price_cents is its share.
 PRICE_COLUMNS = ("price_cents", "currency", "rate", "bought_on")
@@ -161,7 +160,7 @@ class Device(Base):
     __tablename__ = "devices"
     __table_args__ = (
         one_of("type", TYPES),
-        one_of("status", (*STATUSES, *LATER_STATUSES)),
+        one_of("status", STATUSES),
         one_of("condition", CONDITIONS),
         one_of("grade", GRADES),
         one_of("drive_type", DRIVE_TYPES),

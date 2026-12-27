@@ -7,13 +7,17 @@ from refurblog.database import get_db, home_currency
 from refurblog.device_form import FOLDED, fields_of, new_fields, read_device, read_status
 from refurblog.device_store import (
     DeviceChanged,
+    PartDoesNotFit,
     PartsElsewhere,
     SaleDoesNotFit,
     add_device,
+    can_be_for_parts,
     change_device,
     delete_device,
     device_state,
+    move_to_for_parts,
     parts_elsewhere,
+    waiting_state,
 )
 from refurblog.models import CONDITIONS, DRIVE_TYPES, GRADES, PICK_STATUSES, STATUSES, TYPES, Device, Part
 from refurblog.once import form_key, new_key
@@ -46,6 +50,7 @@ def init_devices(app: Flask) -> None:
         GRADES=GRADES,
         DRIVE_TYPES=DRIVE_TYPES,
         FOLDED=FOLDED,
+        can_be_for_parts=can_be_for_parts,
     )
 
 
@@ -82,7 +87,7 @@ def edit(device_id: int):
             _, errors = read_device(request.form, home_currency(), _device_or_404(device_id))
     typed = _typed()
     if "status" not in request.form:
-        typed["status"] = device.status  # It was sold when the page was opened.
+        typed["status"] = device.status  # It was sold or for parts when the page was opened.
     if "price" not in request.form and "bought_on" not in request.form:
         # It was in a lot when the page was opened. Empty fields would now take its price away.
         saved = fields_of(device, home_currency())
@@ -100,6 +105,22 @@ def status(device_id: int):
         typed = _typed() | {"status": values["status"] or device.status}
         return _device_page(device, typed, errors), 422
     return _change(device_id, values)
+
+
+@devices.route(DEVICE + "/for-parts", methods=["GET", "POST"])
+def for_parts(device_id: int):
+    """Ask first, then move the device to the For parts pile for good."""
+    if request.method != "POST":
+        device = _device_or_404(device_id)
+        # In the pile already, such as after the Back button.
+        return _show(device_id) if device.status == "for_parts" else _for_parts_page(device)
+    try:
+        if not move_to_for_parts(get_db(), device_id, request.form.get("seen", "")):
+            abort(404)
+    except (DeviceChanged, PartDoesNotFit):
+        # The page then says what stays with you now, or why it cannot be moved.
+        return _for_parts_page(_device_or_404(device_id), changed=True), 409
+    return _show(device_id)
 
 
 @devices.route(DEVICE + "/delete", methods=["GET", "POST"])
@@ -131,11 +152,15 @@ def _device_or_404(device_id: int) -> Device:
     return get_db().get(Device, device_id) or abort(404)
 
 
+def _show(device_id: int) -> Response:
+    return redirect(url_for("devices.show", device_id=device_id))
+
+
 def _change(device_id: int, values: dict) -> Response:
     """Save the changes and show the device, unless it was deleted in the meantime."""
     if not change_device(get_db(), device_id, values):
         abort(404)
-    return redirect(url_for("devices.show", device_id=device_id))
+    return _show(device_id)
 
 
 def _typed() -> dict[str, str]:
@@ -151,15 +176,28 @@ def _device_page(device: Device, typed: dict, errors: dict) -> str:
     return render_template("device.html", device=device, sums=_sums(device), typed=typed, errors=errors)
 
 
+def _for_parts_page(device: Device, changed: bool = False) -> str:
+    return render_template("for_parts.html", device=device, seen=waiting_state(device), changed=changed)
+
+
 def _delete_page(device: Device, changed: bool = False) -> str:
     return render_template(
         "device_delete.html",
         device=device,
         sums=_sums(device),
         elsewhere=[(part, _why_it_matters(part, device)) for part in parts_elsewhere(device)],
+        other_profits=_other_profits(device),
         seen=device_state(device),
         changed=changed,
     )
+
+
+def _other_profits(device: Device) -> list[Device]:
+    """The sold devices in its lot that would take over a share of its price or of the lot costs."""
+    lot = device.lot
+    if lot is None or not (lot.costs or (lot.total_cents is not None and device.price_cents)):
+        return []
+    return [other for other in lot.devices if other.sold_on and other is not device]
 
 
 def _why_it_matters(part: Part, device: Device) -> str:
@@ -178,6 +216,7 @@ def _edit_page(device: Device, typed: dict, errors: dict) -> str:
         unfolded=True,
         number=device.number,
         sold=device.sold_on is not None,
+        in_pile=device.status == "for_parts",
         lot=device.lot,
     )
 

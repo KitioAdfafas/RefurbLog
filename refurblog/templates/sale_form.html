@@ -41,9 +41,7 @@
   {% if sums.sale_cost | below_zero %}
   <p>Its parts were worth {{ sums.sale_cost | below_zero | money_text(home_currency()) }} more than it cost.</p>
   {% endif %}
-  {% for part in not_in_yet %}
-  <p>{{ part.name }} is not in it yet. It {{ "stays on the shopping list" if part.state == "to_order" else "goes to stock" }}.</p>
-  {% endfor %}
+  {% include "_not_in_yet.html" %}
   <button class="button">{{ "Save changes" if device.sold_on else "Save sale" }}</button>
 </form>
 {% endif %}

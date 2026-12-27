@@ -142,10 +142,11 @@ def device_state(device: Device) -> str:
     """The same as long as its price, its sale, its costs and its parts have not changed.
 
     The costs of its lot and the other devices there count too, because the last device takes the lot with it.
+    So does when they were sold, because their profit changes if they take over its share.
     """
     lot = device.lot
     rows = [[getattr(device, name) for name in PRICE_COLUMNS + SALE_COLUMNS]]
-    rows += [[lot.id, lot.total_cents, *(other.id for other in lot.devices)]] if lot else []
+    rows += [[lot.id, lot.total_cents, *((other.id, other.sold_on) for other in lot.devices)]] if lot else []
     costs = [*device.costs, *(lot.costs if lot else ())]
     rows += [[cost.id, cost.amount_cents, cost.currency, cost.rate] for cost in costs]
     rows += [[part.id, part.state, *(getattr(part, name) for name in PRICE)] for part in device.parts]
@@ -179,10 +180,16 @@ def delete_device(db: Session, device_id: int, seen: str | None = None) -> None:
     db.commit()
 
 
-def move_to_for_parts(db: Session, device_id: int) -> bool:
+def can_be_for_parts(device: Device) -> bool:
+    """If a device can be moved to the For parts pile. It has to be here, not sold, and not in there already."""
+    return device.number is not None and device.sold_on is None and device.status != "for_parts"
+
+
+def move_to_for_parts(db: Session, device_id: int, seen: str | None = None) -> bool:
     """Move a device to the For parts pile for good. Returns False if it is gone.
 
-    Raises PartDoesNotFit if it is sold, or not here yet.
+    Raises PartDoesNotFit if it is sold, or not here yet. With `seen`, raises DeviceChanged if that is not
+    its waiting_state, because the page did not say what stays with you.
     """
     if not start_change(db, Device, device_id):
         return False
@@ -190,9 +197,12 @@ def move_to_for_parts(db: Session, device_id: int) -> bool:
     if device.status == "for_parts":
         db.rollback()
         return True
-    if device.sold_on is not None or device.number is None:
+    if not can_be_for_parts(device):
         db.rollback()
         raise PartDoesNotFit
+    if seen is not None and waiting_state(device) != seen:
+        db.rollback()
+        raise DeviceChanged
     release_parts(device)
     device.status = "for_parts"
     db.commit()
@@ -207,6 +217,12 @@ def parts_elsewhere(device: Device) -> list[Part]:
     came = [part for part in device.parts if any(move.device_id != device.id for move in part.moves)]
     left = [move.part for move in device.taken_out if move.part.device_id != device.id]
     return sorted({*came, *left}, key=lambda part: part.id)
+
+
+def waiting_state(device: Device) -> str:
+    """The same as long as release_parts would do the same. Empty if every part is in the device."""
+    waiting = [part for part in device.parts if part.state in NOT_IN_YET]
+    return " ".join(f"{part.id}:{'to_order' if part.state == 'to_order' else 'to_stock'}" for part in waiting)
 
 
 def release_parts(device: Device) -> None:

@@ -77,10 +77,11 @@ def read_device(form: Mapping[str, str], home: str, device: Device | None = None
     """
     typed = Typed(form)
     lot = device.lot if device else None
+    keeps_status = _has_no_status(form, device)
     values = {
         "type": typed.pick("type", TYPES, "Pick laptop, phone or tablet."),
         "model": typed.text("model"),
-        "status": device.status if _was_sold(form, device) else typed.pick("status", PICK_STATUSES, "Pick a status."),
+        "status": device.status if keeps_status else typed.pick("status", PICK_STATUSES, "Pick a status."),
         "brand": typed.text("brand"),
         "serial": typed.text("serial"),
         "cpu": typed.text("cpu"),
@@ -106,15 +107,15 @@ def read_device(form: Mapping[str, str], home: str, device: Device | None = None
         values |= _read_price(typed, home, values.get("got_on", device.got_on if device else None))
     if device and device.sold_on:
         _check_sale(typed, values, device.sold_on)
-    if _was_sold(form, device):
+    if keeps_status:
         del values["status"]  # Whatever it is by now, it stays.
     if values["drive_type"] == "none" and values["drive_gb"]:
         typed.errors["drive_gb"] = "Pick a drive type, or leave the size empty."
     return values, typed.errors
 
 
-def _was_sold(form: Mapping[str, str], device: Device | None) -> bool:
-    """If the device was sold when its Edit page was opened. That page has no status to pick."""
+def _has_no_status(form: Mapping[str, str], device: Device | None) -> bool:
+    """If the device was sold or for parts when its Edit page was opened. That page has no status to pick."""
     return device is not None and "status" not in form
 
 

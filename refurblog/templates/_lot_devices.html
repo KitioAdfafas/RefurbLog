@@ -47,7 +47,7 @@
   <p class="hint total-only">Empty a share to split the rest evenly.</p>
   {% endif %}
   {% for device in taken %}
-  <p class="hint">{{ device | device_name }} stays in your list, but without a price.</p>
+  <p class="hint">{{ device | device_name }} stays in {{ "For parts" if device.status == "for_parts" else "your list" }}, but without a price.</p>
   {% endfor %}
   {{ below("devices", "") }}
   {{ row_button("row", "Add another device") }}

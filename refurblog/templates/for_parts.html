@@ -1,0 +1,25 @@
+{# Asks before a device goes to the For parts pile, or says why it cannot. Uses device, seen and changed. #}
+{% extends "base.html" %}
+{% block title %}Move {{ device | device_name }} to For parts{% endblock %}
+{% block content %}
+{% if changed %}
+<p class="notice">This device was changed in the meantime. Check it again.</p>
+{% endif %}
+{% if not can_be_for_parts(device) %}
+<section class="card form">
+  <p>{{ device | device_name }} is {{ "sold. Undo its sale first." if device.sold_on else "not here yet. Change its status first." }}</p>
+  <a class="button" href="{{ url_for('devices.show', device_id=device.id) }}">Open device</a>
+</section>
+{% else %}
+<form class="card form" method="post" action="{{ request.path }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="seen" value="{{ seen }}">
+  <h1>Move {{ device | device_name }} to <span class="unbroken">For parts?</span></h1>
+  <p>It leaves the device list for good. This cannot be undone.</p>
+  <p>You can still take parts out and sell what is left of it.</p>
+  {% include "_not_in_yet.html" %}
+  <button class="button">Move to For parts</button>
+  <a class="button quiet" href="{{ url_for('devices.show', device_id=device.id) }}">Keep it</a>
+</form>
+{% endif %}
+{% endblock %}

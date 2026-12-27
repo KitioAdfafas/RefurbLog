@@ -1,0 +1,4 @@
+{# What happens to each part that is not in a device yet when the device leaves without it. Uses device. #}
+{% for part in device.parts | selectattr("state", "in", NOT_IN_YET) %}
+<p>{{ part.name }} is not in it yet. It {{ "stays on the shopping list" if part.state == "to_order" else "goes to stock" }}.</p>
+{% endfor %}

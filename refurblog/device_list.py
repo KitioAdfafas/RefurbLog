@@ -46,6 +46,11 @@ def read_view(args: Mapping[str, str]) -> View:
     return View(args.get("q", "").strip(), group if group in GROUPS else "", sort if sort in SORTS else "")
 
 
+def in_list(devices: list[Device]) -> list[Device]:
+    """The devices of the list. The ones in the For parts pile have left it for good, also the sold ones."""
+    return [device for device in devices if device.status != "for_parts"]
+
+
 def bought_on(device: Device) -> date | None:
     """The day it was bought. Without one of its own, this is the day you got it."""
     return device.lot.bought_on if device.lot else device.bought_on or device.got_on
@@ -65,7 +70,7 @@ def days_unsold(device: Device, today: date) -> int | None:
 def arrange(
     devices: list[Device], costs: Mapping[int, int | None], view: View, today: date, home: str
 ) -> list[Group]:
-    """The groups of the list. `devices` are all of them, newest first. The sold ones come after the others."""
+    """The groups of the list. `devices` are all that are in it, newest first. The sold ones come after the others."""
     searched = _plain(view.q).split()
     found = [device for device in devices if _has_all(_text_of(device), searched)] if searched else devices
     if view.sort == "price":

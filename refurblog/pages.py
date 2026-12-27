@@ -8,7 +8,7 @@ from flask_wtf.csrf import CSRFError
 from werkzeug.exceptions import HTTPException, InternalServerError, NotFound
 
 from refurblog.database import get_db, home_currency
-from refurblog.device_list import GROUPS, SORTS, arrange, bought_on, days_ago, read_view
+from refurblog.device_list import GROUPS, SORTS, arrange, bought_on, days_ago, in_list, read_view
 from refurblog.device_store import every_device, every_part, today
 from refurblog.models import Device
 from refurblog.money import money_text
@@ -45,7 +45,8 @@ class BarPart:
 def home():
     """The device list as it was searched, grouped and sorted, with one device open."""
     parts = every_part(get_db())
-    devices = every_device(get_db(), parts)
+    everything = every_device(get_db(), parts)
+    devices = in_list(everything)
     view = read_view(request.args)
     currency = home_currency()  # Every call is one more read.
     sums = device_sums(devices, currency)
@@ -61,6 +62,7 @@ def home():
     return render_template(
         "home.html",
         has_devices=bool(devices),
+        has_any=bool(everything),  # also in the For parts pile
         view=view,
         currency=currency,
         sums=sums,
@@ -68,7 +70,7 @@ def home():
         asked=asked,
         picked=picked,
         opened=opened,
-        numbers=four_numbers(devices, currency, day, parts),
+        numbers=four_numbers(everything, currency, day, parts),
         bar=tied_up_bar(devices, sums, opened),
         today=day,
     )
