@@ -9,7 +9,9 @@ what it really cost and what it earned. You run it on your own server at home.
 Still a work in progress, but you can use it for real devices. You can set a
 password and a home currency, add, edit and delete devices and lots, and group,
 sort and search the list. You can also add costs and sell devices, and see your
-profit and how much of the money for a lot is back. Parts come next.
+profit and how much of the money for a lot is back. Parts work too: there is a
+shopping list, a stock of spare parts, and a For parts pile for devices that you
+take apart. The test checklist and photos come next.
 
 ## Try it
 
