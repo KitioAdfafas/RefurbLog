@@ -422,6 +422,50 @@ def test_sold_device_without_a_sale_stops_the_update(tmp_path):
     assert (version(db_file), all_rows(db_file)) == ("0003", before)
 
 
+def database_with_sales(folder):
+    """The same database at version 0004, with costs, an expected price and a sale."""
+    db_file = database_with_lots(folder)
+    update_database(db_file, folder / "backups", migrations_up_to("0004", folder))
+    names = "form_key, kind, amount_cents, currency, rate, spent_on, note, device_id, lot_id"
+    for command in (
+        f"INSERT INTO costs ({names}) VALUES ('a', 'shipping', 2000, 'EUR', 61500000, '2026-12-21', 'n', NULL, 1)",
+        f"INSERT INTO costs ({names}) VALUES ('b', 'fees', 30000, 'MKD', 1000000, '2026-12-22', '', 3, NULL)",
+        f"INSERT INTO costs ({names}) VALUES ('c', 'supplies', 999, 'USD', 56900000, '2026-12-23', '', NULL, NULL)",
+        f"INSERT INTO costs ({names}) VALUES ('d', 'other', 1, 'EUR', 1, '2026-12-23', '', NULL, NULL)",
+        "DELETE FROM costs WHERE id = 4",
+        "UPDATE devices SET expected_cents = 15000, expected_currency = 'EUR', expected_rate = 61500000 WHERE id = 2",
+        "UPDATE devices SET status = 'sold', sold_cents = 12000, sold_currency = 'EUR', sold_rate = 61000000, "
+        "sold_on = '2026-12-25' WHERE id = 1",
+    ):
+        run(db_file, command)
+    return db_file
+
+
+def test_update_to_parts_keeps_everything(tmp_path):
+    db_file, backups = database_with_sales(tmp_path), tmp_path / "backups"
+    old_tables = [name for (name,) in run(db_file, "SELECT name FROM sqlite_master WHERE type = 'table'")]
+    old_tables.remove("alembic_version")
+
+    def rows(file):
+        # The last ids are in here too, so no id of something deleted can come back.
+        return {table: run(file, f"SELECT * FROM {table} ORDER BY 1") for table in old_tables}
+
+    def rules(file):
+        return run(file, "SELECT name, sql FROM sqlite_master WHERE tbl_name NOT LIKE 'part%' ORDER BY name")
+
+    before, rules_before, backups_before = rows(db_file), rules(db_file), set(backups.iterdir())
+    assert [len(before[table]) for table in ("devices", "lots", "costs")] == [4, 1, 3]
+    assert before["sqlite_sequence"] == [("costs", 4), ("devices", 5), ("lots", 2)]
+
+    update_database(db_file, backups, migrations_up_to("0005", tmp_path))
+
+    assert rows(db_file) == before and rules(db_file) == rules_before
+    assert run(db_file, "SELECT * FROM parts") == run(db_file, "SELECT * FROM part_moves") == []
+    [copy] = set(backups.iterdir()) - backups_before
+    assert (version(copy), version(db_file)) == ("0004", "0005")
+    assert rows(copy) == before
+
+
 def test_links_between_tables_are_enforced(old):
     with make_engine(old.db_file).connect() as connection, pytest.raises(IntegrityError):
         connection.exec_driver_sql("INSERT INTO devices (name, lot_id) VALUES ('C', 99)")

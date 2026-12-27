@@ -11,13 +11,21 @@ from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
-from refurblog.models import NOT_HERE_YET, PRICE_COLUMNS, Base, Cost, Device, Lot, NumberDay
+from refurblog.models import NOT_HERE_YET, NOT_IN_YET, PRICE_COLUMNS, Base, Cost, Device, Lot, NumberDay, Part
 from refurblog.money import is_even, split_evenly
 from refurblog.rates import remember_rate
 
 
 class SaleDoesNotFit(ValueError):
     """The device would have a sale without a price or a number, or one from before it came."""
+
+
+class PartDoesNotFit(ValueError):
+    """This cannot be done with the part or the device from where it is now."""
+
+
+class PartsElsewhere(ValueError):
+    """The device cannot be deleted, because the cost of another one or of the stock comes from its parts."""
 
 
 def today() -> date:
@@ -59,15 +67,16 @@ def add_device(db: Session, values: dict, form_key: str) -> int:
 def change_device(db: Session, device_id: int, values: dict) -> bool:
     """Change a device. Its number stays. Returns False if the device is gone.
 
-    The price of a device in a lot only changes together with the lot. A sold device stays sold until
-    its sale is undone, and raises SaleDoesNotFit if the sale would no longer make sense.
+    The price of a device in a lot only changes together with the lot. A device in the For parts pile stays
+    there. A sold one stays sold until its sale is undone, and raises SaleDoesNotFit if the sale would no
+    longer make sense.
     """
     if not start_change(db, Device, device_id):
         return False
     device = db.get(Device, device_id)
     if device.lot_id is not None:
         values = {name: value for name, value in values.items() if name not in PRICE_COLUMNS}
-    if device.sold_on is not None:
+    if device.sold_on is not None or device.status == "for_parts":
         values = {name: value for name, value in values.items() if name != "status"}
     old_rate = device.currency, device.rate
     try:
@@ -87,13 +96,17 @@ def change_device(db: Session, device_id: int, values: dict) -> bool:
 
 
 def delete_device(db: Session, device_id: int) -> None:
-    """Delete a device for good, with its own costs. Its number stays used.
+    """Delete a device for good, with its own costs and parts. Its number stays used.
 
     If it was in a lot, the others take over its share. A lot without devices is deleted too, with its costs.
+    Raises PartsElsewhere if there are any.
     """
     if not start_change(db, Device, device_id):
         return
     device = db.get(Device, device_id)
+    if parts_elsewhere(device):
+        db.rollback()
+        raise PartsElsewhere
     lot = device.lot
     if lot is not None:
         _hand_on_share(lot, device)
@@ -103,6 +116,44 @@ def delete_device(db: Session, device_id: int) -> None:
         db.execute(delete(Cost).where(Cost.lot_id == lot.id))
         db.execute(delete(Lot).where(Lot.id == lot.id))
     db.commit()
+
+
+def move_to_for_parts(db: Session, device_id: int) -> bool:
+    """Move a device to the For parts pile for good. Returns False if it is gone.
+
+    Raises PartDoesNotFit if it is sold, or not here yet.
+    """
+    if not start_change(db, Device, device_id):
+        return False
+    device = db.get(Device, device_id)
+    if device.status == "for_parts":
+        db.rollback()
+        return True
+    if device.sold_on is not None or device.number is None:
+        db.rollback()
+        raise PartDoesNotFit
+    release_parts(device)
+    device.status = "for_parts"
+    db.commit()
+    return True
+
+
+def parts_elsewhere(device: Device) -> list[Part]:
+    """The parts that came out of this device and are not in it now, or that were in another one before.
+
+    Without this device, the prices they moved for would no longer add up.
+    """
+    came = [part for part in device.parts if any(move.device_id != device.id for move in part.moves)]
+    left = [move.part for move in device.taken_out if move.part.device_id != device.id]
+    return sorted({*came, *left}, key=lambda part: part.id)
+
+
+def release_parts(device: Device) -> None:
+    """Keep the parts that are not in this device yet, because they do not leave together with it."""
+    for part in device.parts:
+        if part.state in NOT_IN_YET:
+            part.state = "in_stock" if part.state == "arrived" else part.state
+            part.device_id = None
 
 
 def start_change(db: Session, table: type[Base], row_id: int) -> bool:

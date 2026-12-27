@@ -6,7 +6,7 @@ As in device_store, every function ends the read that is still open and then sta
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from refurblog.device_store import SaleDoesNotFit, check_sale, set_values, start_change
+from refurblog.device_store import SaleDoesNotFit, check_sale, release_parts, set_values, start_change
 from refurblog.models import EXPECTED_COLUMNS, SALE_COLUMNS, Device
 from refurblog.rates import remember_rate
 
@@ -19,6 +19,7 @@ def sell_device(db: Session, device_id: int, sale: dict, seen: str | None = None
     """Sell a device, or change its sale. Returns False if the device is gone.
 
     `sale` has a value for each of SALE_COLUMNS, and `seen` is the sale_state when its page was opened.
+    Parts that are not in it yet stay with you. A device in the For parts pile stays there as a sold one.
     Raises SaleDoesNotFit if the device has no number or no price yet, or came after the sale.
     """
     return _change(db, device_id, {name: sale[name] for name in SALE_COLUMNS} | {"status": "sold"}, seen=seen)
@@ -27,7 +28,8 @@ def sell_device(db: Session, device_id: int, sale: dict, seen: str | None = None
 def undo_sale(db: Session, device_id: int, status: str, seen: str | None = None) -> bool:
     """Take a sale back and give the device this status. Returns False if the device is gone.
 
-    Its costs stay. Undoing twice does nothing the second time. `seen` is the same as in sell_device.
+    One from the For parts pile goes back there. Its costs stay. Undoing twice does nothing the second time.
+    `seen` is the same as in sell_device.
     """
     values = dict.fromkeys(SALE_COLUMNS) | {"status": status}
     return _change(db, device_id, values, only_sold=True, seen=seen)
@@ -56,6 +58,8 @@ def _change(
     if only_sold and device.sold_on is None:
         db.rollback()
         return True
+    if device.status == "for_parts":
+        values = values | {"status": "for_parts"}  # It never comes back from there.
     if seen is not None and sale_state(device) != seen:
         is_saved = all(getattr(device, name) == value for name, value in values.items())
         db.rollback()
@@ -65,6 +69,8 @@ def _change(
     [currency, rate] = [name for name in values if name.endswith(("_currency", "_rate"))]
     old_rate = getattr(device, currency), getattr(device, rate)
     try:
+        if device.sold_on is None and values.get("sold_on"):
+            release_parts(device)
         set_values(device, values)
         check_sale(device)
         # An old amount keeps its old rate, which must not become the last one again.

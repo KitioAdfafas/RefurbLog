@@ -37,6 +37,30 @@ COST_KINDS = {
     "supplies": "Supplies",
     "other": "Other",
 }
+PART_KINDS = {
+    "battery": "Battery",
+    "drive": "Drive",
+    "ram": "RAM",
+    "screen": "Screen",
+    "keyboard": "Keyboard",
+    "charger": "Charger",
+    "motherboard": "Motherboard",
+    "camera": "Camera",
+    "cooling": "Fan or cooling",
+    "case": "Case or cover",
+    "port": "Port or cable",
+    "other": "Other",
+}
+HEALTHS = {"good": "Good", "weak": "Weak", "dead": "Dead"}
+PART_STATES = {
+    "to_order": "To order",
+    "ordered": "Ordered",
+    "arrived": "Arrived",
+    "in_stock": "In stock",
+    "installed": "Installed",
+    "sold": "Sold",
+    "thrown_away": "Thrown away",
+}
 DRIVE_TYPES = {"ssd": "SSD", "hdd": "HDD", "emmc": "eMMC", "none": "No drive"}
 
 # A device gets its number when it leaves these.
@@ -49,6 +73,11 @@ PRICE_COLUMNS = ("price_cents", "currency", "rate", "bought_on")
 # Each of these groups is saved whole or stays empty.
 EXPECTED_COLUMNS = ("expected_cents", "expected_currency", "expected_rate")
 SALE_COLUMNS = ("sold_cents", "sold_currency", "sold_rate", "sold_on")
+
+# The price of a part, and of every time it was taken out.
+PRICE = ("price_cents", "currency", "rate")
+# A part that is meant for a device, but not in it.
+NOT_IN_YET = ("to_order", "ordered", "arrived")
 
 
 def one_of(column: str, codes) -> CheckConstraint:
@@ -207,6 +236,9 @@ class Device(Base):
     lot: Mapped[Lot | None] = relationship(back_populates="devices")
     # Without the cascade, the costs of a deleted device would lose their link and become general costs.
     costs: Mapped[list["Cost"]] = relationship(order_by="Cost.spent_on, Cost.id", cascade="all, delete-orphan")
+    # Not delete-orphan, because a part that is taken out would be deleted.
+    parts: Mapped[list["Part"]] = relationship(back_populates="device", order_by="Part.id", cascade="all")
+    taken_out: Mapped[list["PartMove"]] = relationship(back_populates="device", order_by="PartMove.id")
 
 
 class Cost(Base):
@@ -232,3 +264,85 @@ class Cost(Base):
     note: Mapped[str] = mapped_column(default="")
     device_id: Mapped[int | None] = mapped_column(ForeignKey("devices.id"), index=True)
     lot_id: Mapped[int | None] = mapped_column(ForeignKey("lots.id"), index=True)
+
+
+class Part(Base):
+    """A part to order, in stock or in a device. The price is what was paid for it.
+
+    It is empty for a part that was already inside a device, or while nobody knows the price of one to order.
+    """
+
+    __tablename__ = "parts"
+    __table_args__ = (
+        one_of("kind", PART_KINDS),
+        one_of("health", HEALTHS),
+        one_of("state", PART_STATES),
+        CheckConstraint("price_cents >= 0", name="price_cents"),
+        one_of("currency", CURRENCIES),
+        CheckConstraint("rate > 0", name="rate"),
+        CheckConstraint(
+            "(price_cents IS NULL) = (currency IS NULL) AND (currency IS NULL) = (rate IS NULL)", name="price"
+        ),
+        CheckConstraint("state NOT IN ('ordered', 'arrived') OR price_cents IS NOT NULL", name="bought"),
+        CheckConstraint(
+            "CASE WHEN state IN ('installed', 'arrived') THEN device_id IS NOT NULL "
+            "WHEN state IN ('in_stock', 'sold') THEN device_id IS NULL ELSE 1 END",
+            name="place",
+        ),
+        CheckConstraint("sold_cents >= 0", name="sold_cents"),
+        one_of("sold_currency", CURRENCIES),
+        CheckConstraint("sold_rate > 0", name="sold_rate"),
+        CheckConstraint(
+            "CASE WHEN state = 'sold' "
+            "THEN sold_cents IS NOT NULL AND sold_currency IS NOT NULL AND sold_rate IS NOT NULL "
+            "ELSE sold_cents IS NULL AND sold_currency IS NULL AND sold_rate IS NULL END",
+            name="sale",
+        ),
+        {"sqlite_autoincrement": True},
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    form_key: Mapped[str] = mapped_column(unique=True)  # finds a form that was sent twice
+    name: Mapped[str]
+    kind: Mapped[str]
+    health: Mapped[str] = mapped_column(default="good")
+    state: Mapped[str]
+    state_on: Mapped[date]  # the date of the sale, once it is sold
+    price_cents: Mapped[int | None]
+    currency: Mapped[str | None]
+    rate: Mapped[int | None]
+    shop_url: Mapped[str] = mapped_column(default="")
+    # The device it is in or meant for. Thrown away, it is the one that keeps the cost.
+    device_id: Mapped[int | None] = mapped_column(ForeignKey("devices.id"), index=True)
+    buyer_told: Mapped[bool] = mapped_column(default=False)
+    sold_cents: Mapped[int | None]
+    sold_currency: Mapped[str | None]
+    sold_rate: Mapped[int | None]
+
+    device: Mapped[Device | None] = relationship(back_populates="parts")
+    moves: Mapped[list["PartMove"]] = relationship(
+        back_populates="part", order_by="PartMove.id", cascade="all, delete-orphan"
+    )
+
+
+class PartMove(Base):
+    """One time a part was taken out of a device. The price came off that device and went along with the part."""
+
+    __tablename__ = "part_moves"
+    __table_args__ = (
+        CheckConstraint("price_cents >= 0", name="price_cents"),
+        one_of("currency", CURRENCIES),
+        CheckConstraint("rate > 0", name="rate"),
+        {"sqlite_autoincrement": True},
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    part_id: Mapped[int] = mapped_column(ForeignKey("parts.id"), index=True)
+    device_id: Mapped[int] = mapped_column(ForeignKey("devices.id"), index=True)
+    price_cents: Mapped[int]
+    currency: Mapped[str]
+    rate: Mapped[int]
+    taken_on: Mapped[date]
+
+    part: Mapped[Part] = relationship(back_populates="moves")
+    device: Mapped[Device] = relationship(back_populates="taken_out")
