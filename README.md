@@ -6,9 +6,10 @@ what it really cost and what it earned. You run it on your own server at home.
 
 ## Status
 
-Early development. Do not use it for real devices yet. You can set a password
-and a home currency, add, edit and delete devices and lots, and group, sort and
-search the list. Costs and profit come next.
+Still a work in progress, but you can use it for real devices. You can set a
+password and a home currency, add, edit and delete devices and lots, and group,
+sort and search the list. You can also add costs and sell devices, and see your
+profit and how much of the money for a lot is back. Parts come next.
 
 ## Try it
 
