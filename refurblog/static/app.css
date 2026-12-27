@@ -185,11 +185,11 @@ header {
   }
 
   /* A tap beside the open menu only closes it. The delay keeps the same tap from opening a device. */
-  #list {
+  #list, #numbers {
     transition: pointer-events 0s 300ms allow-discrete;
   }
 
-  #view:has(.menu:popover-open) ~ #list {
+  main:has(.menu:popover-open) :is(#list, #numbers) {
     pointer-events: none;
     transition: none;
   }
@@ -1015,6 +1015,208 @@ dd {
 .drawing .battery-text {
   font-size: 16px;
   font-weight: 500;
+}
+
+/* The four numbers above the list. */
+#numbers:empty {
+  display: none;
+}
+
+.numbers {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  background-color: var(--blue);
+  background-image: linear-gradient(rgb(255 255 255 / 7%) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(255 255 255 / 7%) 1px, transparent 1px);
+  color: var(--card);
+}
+
+.stat {
+  display: grid;
+}
+
+.stat > span {
+  font-weight: 500;
+}
+
+.stat strong {
+  letter-spacing: -0.02em;
+}
+
+.stat small {
+  color: #DCEAF6;
+  font-size: 15px;
+}
+
+/* The bar. An open device is raised. */
+.tied-bar {
+  flex: none;
+  width: 100%;
+}
+
+.part .tap {
+  fill: transparent;
+}
+
+/* It reaches below the bar, so only its upper corners are round. Thin parts keep most of their width. */
+.part .fill, .part .gap {
+  --end: max(100% - 2px, 60%);
+}
+
+.part:last-child :is(.fill, .gap) {
+  --end: 100%;
+}
+
+.part .fill {
+  y: var(--top);
+  width: var(--end);
+  fill: var(--fill);
+}
+
+/* Cuts off a long name before the next part. */
+.part .gap {
+  x: var(--end);
+  fill: var(--blue);
+}
+
+.part text {
+  fill: var(--text);
+  font-size: 14px;
+}
+
+.part .name {
+  font-weight: 600;
+}
+
+.part:is(.status-arrived, .status-on_the_way, .status-bought) text {
+  fill: var(--card);
+}
+
+@media (max-width: 899px) {
+  .numbers {
+    gap: 10px 8px;
+    padding: 14px 16px;
+    border-radius: 16px;
+    background-size: 24px 24px;
+  }
+
+  .stat {
+    font-size: 15px;
+  }
+
+  .stat strong {
+    font-size: 22px;
+  }
+
+  /* The devices are beside the money, or below it if the amount is long. The bar comes next. */
+  .stat.tied {
+    flex: 1 1 auto;
+  }
+
+  .tied-bar {
+    order: 1;
+  }
+
+  .stat.unsold ~ .stat {
+    order: 2;
+  }
+
+  .stat.unsold + .stat {
+    margin-right: 32px;
+  }
+
+  .stat.tied strong {
+    font-size: 38px;
+    letter-spacing: -0.03em;
+    line-height: 1.1;
+  }
+
+  /* So that no amount is split in the middle. */
+  .stat.long strong {
+    font-size: 26px;
+  }
+
+  .stat.unsold strong {
+    font-size: 15px;
+    font-weight: 500;
+    letter-spacing: 0;
+  }
+
+  .stat.unsold > span, .stat:not(.tied) small {
+    display: none;
+  }
+
+  /* Higher than it looks, so that it is easy to tap. */
+  .tied-bar {
+    height: 44px;
+    margin-top: -10px;
+  }
+
+  .part {
+    --top: 24px;
+  }
+
+  .part .fill {
+    rx: 3px;
+  }
+
+  .numbers:not(.unasked) .open {
+    --top: 12px;
+  }
+
+  .part g {
+    display: none;
+  }
+}
+
+@media (min-width: 900px) {
+  .numbers {
+    gap: 14px clamp(28px, 5vw, 72px);
+    padding: 26px 28px;
+    border-radius: 18px;
+    background-size: 28px 28px;
+  }
+
+  .stat .narrow {
+    display: none;
+  }
+
+  /* So that all numbers are on one line. */
+  .stat:not(:has(small)) {
+    padding-bottom: 20px;
+  }
+
+  .stat strong {
+    font-size: 34px;
+    line-height: 1.2;
+  }
+
+  .stat.tied strong {
+    font-size: 52px;
+    letter-spacing: -0.03em;
+    line-height: 1.08;
+  }
+
+  .tied-bar {
+    height: 72px;
+  }
+
+  .part {
+    --top: 18px;
+  }
+
+  .open {
+    --top: 0px;
+  }
+
+  .open .fill {
+    rx: 6px;
+  }
+
+  .open g {
+    transform: translateY(-9px);
+  }
 }
 
 /* Group by, Sort by and Search. */

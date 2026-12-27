@@ -15,10 +15,12 @@
 {% endif %}
 {% endblock %}
 {% block content %}
+{# Every answer to the form below brings this again, so that its links keep the view. #}
+<div id="numbers">{% if has_devices %}{% include "_numbers.html" %}{% endif %}</div>
 {% if has_devices %}
 {# Everything typed or picked here loads the list again. Without JavaScript the Show button does. #}
 <form id="view" action="{{ url_for('pages.home') }}" hx-get="{{ url_for('pages.home') }}" hx-trigger="input delay:250ms, submit" hx-target="#list"
-  hx-select="#list" hx-swap="outerHTML" hx-replace-url="true" hx-sync="this:replace" autocomplete="off">
+  hx-select="#list" hx-select-oob="#numbers" hx-swap="outerHTML" hx-replace-url="true" hx-sync="this:replace" autocomplete="off">
   {% if asked %}
   <input type="hidden" name="device" value="{{ asked.id }}">
   {% endif %}
@@ -48,7 +50,6 @@
 <div id="list">
   {% if groups %}
   <div class="devices{{ ' unasked' if not picked }}">
-    {% set opened = picked or groups[0].devices[0] %}
     {% for group in groups %}
     <div class="group">
       {% if group.title %}

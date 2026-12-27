@@ -1,5 +1,8 @@
 """The home page, the error pages and the security headers."""
 
+from collections.abc import Mapping
+from dataclasses import dataclass
+
 from flask import Blueprint, Flask, Response, render_template, request
 from flask_wtf.csrf import CSRFError
 from werkzeug.exceptions import HTTPException, InternalServerError, NotFound
@@ -7,7 +10,9 @@ from werkzeug.exceptions import HTTPException, InternalServerError, NotFound
 from refurblog.database import get_db, home_currency
 from refurblog.device_list import GROUPS, SORTS, arrange, bought_on, days_ago, read_view
 from refurblog.device_store import every_device, today
-from refurblog.sums import device_sums
+from refurblog.models import Device
+from refurblog.money import money_text
+from refurblog.sums import DeviceSums, bar_parts, device_sums, four_numbers, is_unsold
 
 pages = Blueprint("pages", __name__)
 
@@ -19,6 +24,22 @@ PROBLEMS = {
 }
 OTHER_PROBLEM = ("That did not work.", "Go back and try again.")
 
+# The statuses with the same color are together in the bar, the ones nearest to a sale first.
+BAR_COLORS = (("reserved", "listed", "ready"), ("testing",), ("waiting",), ("arrived", "on_the_way", "bought"))
+BAR_PLACES = {status: place for place, statuses in enumerate(BAR_COLORS) for status in statuses}
+
+
+@dataclass(frozen=True)
+class BarPart:
+    """An unsold device in the bar. `start` and `width` are texts such as "12.50%"."""
+
+    device: Device
+    cents: int
+    start: str
+    width: str
+    has_room: bool  # for its name and amount
+    is_open: bool
+
 
 @pages.get("/")
 def home():
@@ -29,9 +50,13 @@ def home():
     sums = device_sums(devices, currency)
     # Nothing noted is not the same as a cost of 0.
     costs = {device_id: own.cost if own.lines else None for device_id, own in sums.items()}
-    groups = arrange(devices, costs, view, today())
+    day = today()
+    groups = arrange(devices, costs, view, day)
     # Compared as text, so any nonsense in the address is simply not found.
     asked = next((device for device in devices if str(device.id) == request.args.get("device")), None)
+    # The search can leave out the device that was open.
+    picked = asked if any(asked in group.devices for group in groups) else None
+    opened = picked or (groups[0].devices[0] if groups else None)
     return render_template(
         "home.html",
         has_devices=bool(devices),
@@ -41,10 +66,36 @@ def home():
         sums=sums,
         groups=groups,
         asked=asked,
-        # The search can leave out the device that was open.
-        picked=asked if any(asked in group.devices for group in groups) else None,
-        today=today(),
+        picked=picked,
+        opened=opened,
+        numbers=four_numbers(devices, currency, day),
+        bar=tied_up_bar(devices, sums, opened),
+        today=day,
     )
+
+
+def tied_up_bar(devices: list[Device], sums: Mapping[int, DeviceSums], opened: Device | None) -> list[BarPart]:
+    """Every unsold device, as wide as its cost. One that is too thin to see has no part, such as a free one."""
+    unsold = [device for device in devices if is_unsold(device)]
+    unsold.sort(key=lambda device: (BAR_PLACES[device.status], -sums[device.id].cost))
+    parts = bar_parts([sums[device.id].cost for device in unsold])
+    return [
+        BarPart(
+            device, sums[device.id].cost, _percent(start), _percent(width),
+            _has_room(width, sums[device.id].cost), device is opened,
+        )
+        for device, (start, width) in zip(unsold, parts)
+        if width
+    ]
+
+
+def _percent(hundredths: int) -> str:
+    return f"{hundredths // 100}.{hundredths % 100:02}%"
+
+
+def _has_room(width: int, cents: int) -> bool:
+    """If the whole amount fits, because a cut one looks like another amount. The bar is 780px wide at its smallest."""
+    return width * 780 // 10_000 >= 9 * len(money_text(cents)) + 14
 
 
 def init_pages(app: Flask) -> None:

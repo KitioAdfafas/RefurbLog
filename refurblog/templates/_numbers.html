@@ -1,0 +1,48 @@
+{# The four numbers, and a bar with a part for every unsold device. Uses numbers, bar, currency, view, picked and today. #}
+<section class="numbers{{ ' unasked' if not picked }}" aria-label="Overview">
+  {% set tied_up = numbers.tied_up | money_text(currency) %}
+  <div class="stat tied{{ ' long' if tied_up | length > 12 }}">
+    <span>Tied up</span>
+    <strong>{{ tied_up }}</strong>
+    {% if numbers.without_price %}
+    <small>{{ "1 device has" if numbers.without_price == 1 else numbers.without_price ~ " devices have" }} no price yet</small>
+    {% endif %}
+  </div>
+  <div class="stat unsold">
+    <span>Unsold</span>
+    <strong>{{ numbers.unsold }} device{{ "s" if numbers.unsold != 1 }} <span class="narrow">unsold</span></strong>
+    <small>{{ numbers.ready }} ready to sell</small>
+  </div>
+  <div class="stat">
+    <span>Profit in {{ today.strftime("%B") }}</span>
+    <strong>{{ numbers.profit | signed_text(currency) }}</strong>
+    <small>{{ numbers.sold }} device{{ "s" if numbers.sold != 1 }} sold</small>
+  </div>
+  <div class="stat">
+    <span>To order</span>
+    <strong>{{ numbers.to_order }} part{{ "s" if numbers.to_order != 1 }}</strong>
+  </div>
+  {% if bar %}
+  {# The Tab key skips the parts, because the list below has the same devices. #}
+  <svg class="tied-bar" role="group" aria-label="Money tied up, by device">
+    {% for part in bar %}
+    {% set device = part.device %}
+    {% set label = (device | device_name) ~ ", " ~ (part.cents | money_text(currency)) ~ ", " ~ STATUSES[device.status] %}
+    <a class="part status-{{ device.status }}{{ ' open' if part.is_open }}" href="{{ url_for('pages.home', device=device.id, group=view.group or None, sort=view.sort or None, _anchor='device-' ~ device.id) }}" tabindex="-1">
+      <title>{{ label }}</title>
+      <svg x="{{ part.start }}" width="{{ part.width }}">
+        <rect class="tap" width="100%" height="100%"/>
+        <rect class="fill" height="100%"/>
+        {% if part.has_room %}
+        <g aria-hidden="true">
+          <text class="name" x="9" y="40">{{ device | device_name }}</text>
+          <text x="9" y="59">{{ part.cents | money_text }}</text>
+        </g>
+        {% endif %}
+        <rect class="gap" width="2" height="100%"/>
+      </svg>
+    </a>
+    {% endfor %}
+  </svg>
+  {% endif %}
+</section>

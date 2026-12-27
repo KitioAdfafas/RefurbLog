@@ -7,6 +7,7 @@ added and subtracted, so every total is exactly the sum of its parts.
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date
+from itertools import accumulate, pairwise
 
 from refurblog.models import COST_KINDS, Cost, Device, Lot
 from refurblog.money import home_shares, split_evenly, to_home
@@ -216,6 +217,13 @@ def four_numbers(devices: Iterable[Device], home: str, today: date) -> Numbers:
         sold=len(sold),
         to_order=0,  # There are no parts yet.
     )
+
+
+def bar_parts(amounts: list[int]) -> list[tuple[int, int]]:
+    """Where each amount starts in a bar and how wide it is, in hundredths of a percent. Together exactly 100%."""
+    total = sum(amounts) or 1
+    edges = [10_000 * so_far // total for so_far in accumulate(amounts, initial=0)]
+    return [(start, end - start) for start, end in pairwise(edges)]
 
 
 def cost_home(cost: Cost, home: str) -> int:
