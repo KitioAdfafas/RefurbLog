@@ -9,7 +9,7 @@ from datetime import date
 from sqlalchemy import delete, select, update
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from refurblog.models import NOT_HERE_YET, PRICE_COLUMNS, Base, Cost, Device, Lot, NumberDay
 from refurblog.money import is_even, split_evenly
@@ -23,6 +23,12 @@ class SaleDoesNotFit(ValueError):
 def today() -> date:
     """The date on the server's clock. The TZ setting picks the time zone."""
     return date.today()
+
+
+def every_device(db: Session) -> list[Device]:
+    """All devices, newest first, with everything that sums.py needs, in a few reads and not one per device."""
+    lot = selectinload(Device.lot).options(selectinload(Lot.devices), selectinload(Lot.costs))
+    return list(db.scalars(select(Device).options(lot, selectinload(Device.costs)).order_by(Device.id.desc())))
 
 
 def add_device(db: Session, values: dict, form_key: str) -> int:

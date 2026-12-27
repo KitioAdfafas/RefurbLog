@@ -3,7 +3,7 @@
 {% block content %}
 <form class="card form" method="post" action="{{ url_for('costs.delete', cost_id=cost.id, device=cost.device_id, lot=cost.lot_id) }}">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-  <h1>Delete this cost{% if name %} of {{ name }}{% endif %}?</h1>
+  <h1>Delete this {{ "cost of " ~ name if name else "general cost" }}?</h1>
   <p>{{ COST_KINDS[cost.kind] }}, {{ cost | cost_text(home_currency()) }}, {{ cost.spent_on | day_text }}
     {%- if cost.note %}<br>{{ cost.note }}{% endif %}</p>
   <p>This cannot be undone.</p>

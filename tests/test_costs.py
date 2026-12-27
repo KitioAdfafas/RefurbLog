@@ -368,10 +368,10 @@ def test_general_cost_can_be_changed_and_deleted(app, owner):
             "kind": "supplies", "amount_cents": 2000, "currency": "EUR", "rate": 1_000_000, "spent_on": today(),
         }, "key")
     form = read_form(owner, "/costs/1/edit") | {"price": "21"}
-    assert owner.post("/costs/1/edit", data=form).location == "/"
+    assert owner.post("/costs/1/edit", data=form).location == "/money"
     [cost] = costs(app)
     assert (cost["amount_cents"], cost["device_id"], cost["lot_id"]) == (2100, None, None)
-    assert owner.post("/costs/1/delete", data=read_form(owner, "/costs/1/delete")).location == "/"
+    assert owner.post("/costs/1/delete", data=read_form(owner, "/costs/1/delete")).location == "/money"
     assert costs(app) == []
 
 

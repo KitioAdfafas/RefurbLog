@@ -91,7 +91,7 @@ def test_form_starts_with_the_usual_answers(owner):
 
 def test_adding_leads_to_a_device_or_a_lot(owner):
     for address, here in {"/devices/add": "One device", "/lots/add": "Lot"}.items():
-        page = owner.get(address).text
+        page = owner.get(address).text.split('aria-label="What to add"')[1].split("</nav>")[0]
         links = re.findall(r'<a href="([^"]*)"( aria-current="page")?>([^<]*)</a>', page)
         assert [(link, text) for link, _, text in links] == [("/devices/add", "One device"), ("/lots/add", "Lot")]
         assert [text for _, current, text in links if current] == [here]

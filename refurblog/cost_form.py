@@ -8,10 +8,10 @@ from refurblog.money import money_text, rate_text
 from refurblog.typed import Typed
 
 
-def new_cost(home: str) -> dict[str, str]:
+def new_cost(home: str, kind: str = "shipping") -> dict[str, str]:
     """What each field of the Add page starts with."""
     return {
-        "kind": "shipping",
+        "kind": kind,
         "price": "",
         "currency": home,
         "rate": "",

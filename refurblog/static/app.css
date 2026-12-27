@@ -85,6 +85,27 @@ header {
   margin-left: auto;
 }
 
+/* The links to the pages. On a phone they are in the menu. */
+.pages {
+  display: flex;
+  gap: 4px;
+  margin-left: 20px;
+}
+
+.pages a {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 8px;
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.pages [aria-current] {
+  background: var(--card);
+}
+
 /* Search and menu, only on a phone. */
 .icon {
   display: none;
@@ -97,10 +118,6 @@ header {
   background: none;
   color: inherit;
   cursor: pointer;
-}
-
-.brand + .icon {
-  margin-left: auto;
 }
 
 .add .narrow {
@@ -125,13 +142,26 @@ header {
     gap: 4px;
   }
 
+  .brand {
+    margin-right: auto;
+  }
+
   .icon {
     display: grid;
   }
 
-  /* Its button is in the menu. */
-  .log-out {
+  /* These are in the menu. */
+  header .pages, .log-out {
     display: none;
+  }
+
+  .menu .pages {
+    display: grid;
+    margin: 0;
+  }
+
+  .menu .pages [aria-current] {
+    background: var(--page);
   }
 
   .menu:popover-open {
@@ -852,6 +882,60 @@ dd {
   }
 }
 
+/* The Money page. */
+.title-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+.money-page, .months {
+  display: grid;
+  gap: 16px;
+}
+
+.month {
+  gap: 4px;
+}
+
+.month .costs {
+  padding-left: 16px;
+}
+
+.month .amount-line strong {
+  font-weight: 700;
+}
+
+.month .left {
+  margin-top: 4px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+/* Many devices add up to a long amount. */
+.tied-up .total strong {
+  font-size: 32px;
+}
+
+@media (max-width: 899px) {
+  .tied-up {
+    order: -1;
+  }
+
+  .tied-up .costs {
+    display: none;
+  }
+}
+
+@media (min-width: 900px) {
+  .money-page {
+    grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+    align-items: start;
+  }
+}
+
 /* The colored square of a status. */
 .status {
   display: flex;
@@ -1045,7 +1129,7 @@ dd {
     gap: 10px;
   }
 
-  .menu .narrow {
+  .menu .narrow, .menu .pages {
     display: none;
   }
 

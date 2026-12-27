@@ -1,0 +1,6 @@
+{# In the header on a PC, and in the menu on a phone. #}
+<nav class="pages" aria-label="Pages">
+  {% for page, text in [("pages.home", "Devices"), ("money_page.show", "Money")] %}
+  <a href="{{ url_for(page) }}"{{ ' aria-current="page"' | safe if request.endpoint == page }}>{{ text }}</a>
+  {% endfor %}
+</nav>

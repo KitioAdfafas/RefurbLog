@@ -1,6 +1,10 @@
 {% extends "base.html" %}
 {% from "_field_macros.html" import described, below, text_field, pick_field with context %}
-{% set title = ("Edit cost" ~ (" of " ~ name if name)) if cost else "Add cost to " ~ name %}
+{% if name %}
+{% set title = ("Edit cost of " if cost else "Add cost to ") ~ name %}
+{% else %}
+{% set title = ("Edit" if cost else "Add") ~ " general cost" %}
+{% endif %}
 {% block title %}{{ title }}{% endblock %}
 {% block content %}
 <h1>{{ title }}</h1>

@@ -1,4 +1,4 @@
-"""The pages to add, change and delete a cost of a device or a lot."""
+"""The pages to add, change and delete a cost of a device or a lot, or a general cost."""
 
 from flask import Blueprint, Flask, Response, abort, redirect, render_template, request, url_for
 
@@ -29,9 +29,19 @@ def init_costs(app: Flask) -> None:
 @costs.route(f"/lots/<{ID}:lot_id>/costs/add", methods=["GET", "POST"])
 def add(device_id: int | None = None, lot_id: int | None = None):
     """Add a cost to a device or a lot, then show that."""
-    owner = _owner(device_id, lot_id) or abort(404)
+    return _add(_owner(device_id, lot_id) or abort(404), "shipping", device_id, lot_id)
+
+
+@costs.route("/money/costs/add", methods=["GET", "POST"])
+def add_general():
+    """Add a cost that belongs to no device or lot, then show the Money page."""
+    return _add(None, "supplies", None, None)
+
+
+def _add(owner: Device | Lot | None, kind: str, device_id: int | None, lot_id: int | None):
+    """The page to add a cost. It starts with this kind."""
     if request.method != "POST":
-        return _form_page(owner, None, new_cost(home_currency()), {})
+        return _form_page(owner, None, new_cost(home_currency(), kind), {})
     values, errors = read_cost(request.form, home_currency())
     if errors:
         return _form_page(owner, None, _typed(), errors), 422
@@ -42,7 +52,7 @@ def add(device_id: int | None = None, lot_id: int | None = None):
 
 @costs.route(f"{COST}/edit", methods=["GET", "POST"])
 def edit(cost_id: int):
-    """Change a cost. It stays with its device or lot."""
+    """Change a cost. It stays with its device or lot, or stays general."""
     cost = _cost_or_404(cost_id)
     device_id, lot_id = cost.device_id, cost.lot_id
     owner = _owner(device_id, lot_id)
@@ -78,7 +88,7 @@ def forget_forms(response: Response) -> Response:
 
     An identical cost can be added next, and Edit does not bring back old values.
     """
-    if request.endpoint in ("costs.add", "costs.edit"):
+    if request.endpoint in ("costs.add", "costs.add_general", "costs.edit"):
         response.headers["Cache-Control"] = "no-store"
     return response
 
@@ -102,7 +112,7 @@ def _address(device_id: int | None, lot_id: int | None) -> str:
     """The page that shows the cost."""
     if device_id is not None:
         return url_for("devices.show", device_id=device_id)
-    return url_for("pages.home") if lot_id is None else url_for("lots.show", lot_id=lot_id)
+    return url_for("money_page.show") if lot_id is None else url_for("lots.show", lot_id=lot_id)
 
 
 def _typed() -> dict[str, str]:

@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% block title %}Money{% endblock %}
+{% block content %}
+<div class="title-line">
+  <h1>Money</h1>
+  <a class="button quiet" href="{{ url_for('costs.add_general') }}">Add general cost</a>
+</div>
+<div class="money-page">
+  <div class="months">
+    {% for month in months %}
+    <section class="card month">
+      <h2>{{ month.first | month_text }}</h2>
+      <p class="amount-line"><span>Profit</span><strong>{{ month.profit | signed_text(currency) }}</strong></p>
+      {% if month.sold %}
+      <ul class="costs">
+        {% for device, profit in month.sold %}
+        <li>
+          <a href="{{ url_for('devices.show', device_id=device.id) }}">
+            <span class="what">{{ device | device_name }}</span>
+            <strong>{{ profit | signed_text }}</strong>
+          </a>
+        </li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+      {% if month.general %}
+      <p class="amount-line"><span>General costs</span><strong>{{ (-month.general_total) | signed_text(currency) }}</strong></p>
+      <ul class="costs">
+        {% for cost, cents in month.general %}
+        <li>
+          <a href="{{ url_for('costs.edit', cost_id=cost.id) }}">
+            <span class="what">{{ COST_KINDS[cost.kind] }}{% if cost.note %}, {{ cost.note }}{% endif %}</span>
+            <strong>{{ cents | money_text }}</strong>
+          </a>
+        </li>
+        {% endfor %}
+      </ul>
+      <p class="amount-line left"><span>Left</span><strong>{{ month.left | signed_text(currency) }}</strong></p>
+      {% endif %}
+    </section>
+    {% else %}
+    <p class="card">No sales or general costs yet.</p>
+    {% endfor %}
+  </div>
+  {# Above the months on a phone, where the list of devices is left out. The home page has them all. #}
+  <section class="card tied-up">
+    <p class="total"><span>Tied up</span><strong>{{ numbers.tied_up | money_text(currency) }}</strong></p>
+    <p class="hint">{{ numbers.unsold or "No" }} unsold device{{ "s" if numbers.unsold != 1 }}
+      {%- if numbers.without_price %}, {{ numbers.without_price }} without a price{% endif %}</p>
+    {% if unsold %}
+    <ul class="costs">
+      {% for device in unsold %}
+      {% set own = sums[device.id] %}
+      <li>
+        <a href="{{ url_for('devices.show', device_id=device.id) }}">
+          <span class="what">{{ device | device_name }}</span>
+          {% if not own.has_price %}
+          <span class="note">No price</span>
+          {% endif %}
+          <strong>{{ own.cost | money_text if own.lines }}</strong>
+        </a>
+      </li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}
