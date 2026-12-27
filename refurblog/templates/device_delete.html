@@ -25,6 +25,10 @@
   {% if device.costs %}
   <p>Its own costs of {{ sums.own_costs | money_text(home_currency()) }} are deleted too.</p>
   {% endif %}
+  {% if device.parts %}
+  {% set one = device.parts | length == 1 %}
+  <p>Its {{ "part" if one else "parts" }}{% if sums.part_costs %} for {{ sums.part_costs | money_text(home_currency()) }}{% endif %} {{ "is" if one else "are" }} deleted too: {{ device.parts | map("part_name") | join(", ") }}.</p>
+  {% endif %}
   <button class="button">Delete for good</button>
   <a class="button quiet" href="{{ url_for('devices.show', device_id=device.id) }}">Keep it</a>
 </form>

@@ -78,6 +78,12 @@ def add_cost(client, owner="/devices/1", **fields):
     return client.post(address, data=read_form(client, address) | {"price": "5"} | fields)
 
 
+def add_part(client, **fields):
+    """Fill in the page to add a part and save. Returns the answer. `where` and `device` say where it is."""
+    form = {"name": "Battery", "kind": "battery"}
+    return client.post("/parts/add", data=read_form(client, "/parts/add") | form | fields)
+
+
 def sell(client, device_id=1, **fields):
     """Fill in the page to sell a device, or to change its sale, and save. Returns the answer."""
     address = f"/devices/{device_id}/sale"

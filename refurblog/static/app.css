@@ -936,6 +936,111 @@ dd {
   }
 }
 
+/* The shopping list and the stock. */
+.parts-page, .part-lists {
+  display: grid;
+  gap: 16px;
+}
+
+.part-list {
+  gap: 4px;
+}
+
+/* The total is beside the title, or below it if it is long. */
+.part-list h2 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 12px;
+}
+
+.part-list h2 span {
+  font-size: 16px;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+
+.part-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* The name and the amount, and below them where it is and what to do next. */
+.part-rows li {
+  display: grid;
+  grid-template: "what what amount" "note shop button" / minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 0 12px;
+  padding: 4px 0 10px;
+}
+
+.part-rows li + li {
+  border-top: 1px solid var(--line);
+}
+
+.part-rows li:last-child {
+  padding-bottom: 0;
+}
+
+.part-rows .what, .shop {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  text-decoration-color: var(--border);
+  text-underline-offset: 3px;
+}
+
+.part-rows .what {
+  grid-area: what;
+  font-weight: 600;
+}
+
+.part-rows strong {
+  grid-area: amount;
+  font-weight: 600;
+  text-align: right;
+}
+
+.part-rows .note {
+  grid-area: note;
+  color: var(--quiet);
+  font-size: 15px;
+}
+
+.shop {
+  grid-area: shop;
+  padding: 0 8px;
+}
+
+.part-rows .button, .part-rows form {
+  grid-area: button;
+  justify-self: end;
+}
+
+/* The next step has a line of its own. Edit and Delete share one. */
+.part-buttons {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.part-buttons > :not(.half) {
+  grid-column: 1 / -1;
+}
+
+.part-buttons form .button {
+  width: 100%;
+}
+
+@media (min-width: 900px) {
+  .parts-page {
+    grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+    align-items: start;
+  }
+}
+
 /* The colored square of a status. */
 .status {
   display: flex;

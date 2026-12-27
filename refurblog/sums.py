@@ -4,7 +4,7 @@ Each amount is turned into the home currency once, with its own rate. After that
 added and subtracted, so every total is exactly the sum of its parts.
 """
 
-from collections.abc import Iterable
+from collections.abc import Container, Iterable
 from dataclasses import dataclass
 from datetime import date
 from itertools import accumulate, pairwise
@@ -65,6 +65,11 @@ class DeviceSums:
     def own_costs(self) -> int:
         """What was spent on this device alone, without its price and its shares."""
         return sum(line.cents for line in self.lines if line.cost and line.cost.device_id is not None)
+
+    @property
+    def part_costs(self) -> int:
+        """What its parts added to the cost, minus what came off for the ones that were taken out."""
+        return sum(line.cents for line in self.lines if line.part)
 
     def percent(self, line: Line) -> int:
         """How much of everything that was spent a line is, for the width of its bar. 0 for a part taken out."""
@@ -171,6 +176,21 @@ class PileRow:
     taken: tuple[Part, ...]
     left: int | None
     sold_for: int | None
+
+
+@dataclass(frozen=True)
+class PartList:
+    """Some parts with what each one is worth now, or None while nobody knows the price of one to order."""
+
+    rows: tuple[tuple[Part, int | None], ...]
+
+    @property
+    def total(self) -> int:
+        return sum(cents or 0 for _, cents in self.rows)
+
+    @property
+    def without_price(self) -> int:
+        return sum(cents is None for _, cents in self.rows)
 
 
 def known_total(amounts: Iterable[int | None]) -> int | None:
@@ -280,6 +300,25 @@ def _part_lines(part: Part, device: Device, home: str) -> list[Line]:
 def _worth(parts: Iterable[Part], home: str) -> int:
     """What these parts are worth now, together."""
     return sum(part_values(part, home)[-1] for part in parts)
+
+
+def part_list(parts: Iterable[Part], states: Container[str], home: str) -> PartList:
+    """The parts that are in one of these states, in the same order."""
+    return PartList(tuple(
+        (part, None if part.price_cents is None and not part.moves else part_values(part, home)[-1])
+        for part in parts
+        if part.state in states
+    ))
+
+
+def without_part(part: Part, home: str) -> list[tuple[Device, int]]:
+    """How much more each device would cost if this part was deleted, or below 0 how much less.
+
+    The device where the part is now comes first, and then the ones it was in before.
+    """
+    devices = dict.fromkeys(device for device in reversed(_stops(part)) if device)
+    changes = ((device, -sum(line.cents for line in _part_lines(part, device, home))) for device in devices)
+    return [(device, cents) for device, cents in changes if cents]
 
 
 def _without_price(parts: Iterable[Part]) -> int:

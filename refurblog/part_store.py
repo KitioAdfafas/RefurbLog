@@ -239,11 +239,19 @@ def change_move(db: Session, move_id: int, price: dict) -> bool:
     return True
 
 
-def delete_part(db: Session, part_id: int) -> None:
-    """Delete a part for good, with every move of it."""
-    if start_change(db, Part, part_id):
-        db.delete(db.get(Part, part_id))
-        db.commit()
+def delete_part(db: Session, part_id: int, seen: str | None = None) -> None:
+    """Delete a part for good, with every move of it.
+
+    With `seen`, raises PartChanged if it is not what the page showed, because other costs would change then.
+    """
+    if not start_change(db, Part, part_id):
+        return
+    part = db.get(Part, part_id)
+    if seen is not None and part_state(part) != seen:
+        db.rollback()
+        raise PartChanged
+    db.delete(part)
+    db.commit()
 
 
 @contextmanager

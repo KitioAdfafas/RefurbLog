@@ -7,10 +7,17 @@ from datetime import date, timedelta
 from refurblog.device_store import today
 from refurblog.money import RATE_ONE, read_money, read_rate
 
+NO_AMOUNT = "Type an amount, such as 120 or 120.50."
 LONGEST_TEXT = 200
 LONGEST_NOTE = 5000
+LONGEST_LINK = 2000
 FIRST_DAY = date(2000, 1, 1)
 BIGGEST_SIZE = 1_000_000  # GB
+
+# A site needs a dot in its name, and nothing but an address may follow it. So no other kind of link
+# gets through, and nothing that only looks as if it leads to that site, such as "shop.com@other.com".
+# The start is spelled out, because re.IGNORECASE also takes some letters that only look like an s.
+_LINK = re.compile(r"([hH][tT][tT][pP][sS]?://)?[\w-]+(\.[\w-]+)+(:[0-9]{1,5})?([/?#]\S*)?")
 
 
 class Typed:
@@ -67,8 +74,22 @@ class Typed:
         try:
             return read_money(text)
         except ValueError:
-            self.errors[name] = "Type an amount, such as 120 or 120.50."
+            self.errors[name] = NO_AMOUNT
             return None
+
+    def link(self, name: str) -> str:
+        """The address of a page in a shop. Only http and https become a link. Without either, it gets https."""
+        text = self.text(name, LONGEST_LINK)
+        if not text or name in self.errors:
+            return ""
+        match = _LINK.fullmatch(text)
+        if not match or not text.isprintable():
+            self.errors[name] = "Type a web address, such as shop.com/battery."
+            return ""
+        link = text if match[1] else f"https://{text}"
+        if len(link) > LONGEST_LINK:
+            self.errors[name] = f"Use at most {LONGEST_LINK} characters."
+        return link
 
     def rate(self, name: str, currency: str | None, home: str) -> int | None:
         """The rate in millionths. The home currency needs none, so whatever was typed does not matter.

@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% from "_field_macros.html" import described, below, text_field, pick_field with context %}
+{% set title = "Edit " ~ part.name if part else "Add part" %}
+{% block title %}{{ title }}{% endblock %}
+{% block content %}
+<h1>{{ title }}</h1>
+{% if changed %}
+<p class="notice">This part was changed in the meantime. <a href="{{ request.path }}">Open it again.</a></p>
+{% elif errors %}
+<p class="notice">Not saved yet. Check the messages below.</p>
+{% endif %}
+<form class="card form" method="post" action="{{ request.path }}" autocomplete="off" novalidate>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  {% if part %}
+  <input type="hidden" name="seen" value="{{ seen }}">
+  {% else %}
+  <input type="hidden" name="once" value="{{ once }}">
+  {% endif %}
+  {{ text_field("name", "Name") }}
+  {{ pick_field("kind", "Kind", PART_KINDS) }}
+  {% if not part %}
+  {{ pick_field("device", "For", devices, "Stock") }}
+  <fieldset class="field"{{ described("where", "") }}>
+    <legend>Where is it?</legend>
+    <div class="choices">
+      {% for code, text in WHERE.items() %}
+      <label><input type="radio" name="where" value="{{ code }}"{{ " checked" if code == typed.where }}>{{ text }}</label>
+      {% endfor %}
+    </div>
+    {{ below("where", "") }}
+  </fieldset>
+  {% endif %}
+  {% if not part or has_price %}
+  {% with price_label = "What you paid" if part and part.moves else "Price" %}
+  {% include "_price_fields.html" %}
+  {% endwith %}
+  {% if payer and payer.sold_on %}
+  <p>This price counts in the profit of {{ payer | device_name }} in {{ payer.sold_on | month_text }}.</p>
+  {% endif %}
+  {% else %}
+  <p>It came with the device, so it has no price of its own.</p>
+  {% endif %}
+  {{ text_field("shop_url", "Shop link", keys="url") }}
+  {{ pick_field("health", "Health", HEALTHS) }}
+  <button class="button">{{ "Save changes" if part else "Save part" }}</button>
+</form>
+{% endblock %}

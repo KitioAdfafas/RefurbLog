@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Delete {{ part.name }}{% endblock %}
+{% block content %}
+{% if changed %}
+<p class="notice">This part was changed in the meantime. Check it again.</p>
+{% endif %}
+<form class="card form" method="post" action="{{ url_for('parts.delete', part_id=part.id) }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="seen" value="{{ part | part_state }}">
+  <h1>Delete {{ part.name }}?</h1>
+  {% for sentence in changes %}
+  <p>{{ sentence }}</p>
+  {% endfor %}
+  <p>This cannot be undone.</p>
+  <button class="button">Delete for good</button>
+  <a class="button quiet" href="{{ url_for('parts.show', part_id=part.id) }}">Keep it</a>
+</form>
+{% endblock %}

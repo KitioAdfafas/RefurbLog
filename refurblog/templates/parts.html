@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% block title %}Parts{% endblock %}
+{# A part, what it is worth, where it is, and the button for its next step. #}
+{% macro rows(list) %}
+<ul class="part-rows">
+  {% for part, cents in list.rows %}
+  {% set state = part.state %}
+  <li>
+    <a class="what" href="{{ url_for('parts.show', part_id=part.id) }}">{{ part | part_name }}</a>
+    <strong>{{ cents | money_text if cents is not none }}</strong>
+    <span class="note">
+      {%- if state in NOT_IN_YET -%}
+      For {{ devices[part.device_id] | device_name if part.device_id else "stock" }}
+      {%- if state != "to_order" %}, {{ PART_STATES[state] | lower }}{% elif cents is none %}, no price{% endif %}
+      {%- elif part.moves -%}
+      From {{ devices[part.moves[-1].device_id] | device_name }}
+      {%- endif -%}
+    </span>
+    {% if state == "to_order" %}
+    {% if part.shop_url %}
+    <a class="shop" href="{{ part.shop_url }}" target="_blank" rel="noopener noreferrer">Shop<span class="unseen"> with {{ part.name }}</span></a>
+    {% endif %}
+    <a class="button quiet" href="{{ url_for('parts.order', part_id=part.id) }}">Ordered<span class="unseen">, {{ part.name }}</span></a>
+    {% elif state == "ordered" %}
+    <form method="post" action="{{ url_for('parts.arrived', part_id=part.id) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="seen" value="{{ part | part_state }}">
+      <button class="button quiet">Arrived<span class="unseen">, {{ part.name }}</span></button>
+    </form>
+    {% endif %}
+  </li>
+  {% endfor %}
+</ul>
+{% endmacro %}
+{% block content %}
+<div class="title-line">
+  <h1>Parts</h1>
+  <a class="button quiet" href="{{ url_for('parts.add') }}">Add part</a>
+</div>
+<div class="parts-page">
+  <div class="part-lists">
+    <section class="card part-list">
+      <h2>To order
+        {%- if to_order.rows %} <span>
+          {%- if to_order.rows | length > to_order.without_price %}{{ to_order.total | money_text(currency) }} planned{% endif %}
+          {%- if to_order.without_price %}{{ ", " if to_order.rows | length > to_order.without_price }}{{ to_order.without_price }} without a price{% endif -%}
+        </span>{% endif %}</h2>
+      {% if to_order.rows %}
+      {{ rows(to_order) }}
+      {% else %}
+      <p>Nothing to order.</p>
+      {% endif %}
+    </section>
+    {% if coming.rows %}
+    <section class="card part-list">
+      <h2>On the way and arrived</h2>
+      {{ rows(coming) }}
+    </section>
+    {% endif %}
+  </div>
+  {% if stock.rows %}
+  <section class="card part-list">
+    <h2>In stock <span>{{ stock.total | money_text(currency) }}</span></h2>
+    {{ rows(stock) }}
+  </section>
+  {% endif %}
+</div>
+{% endblock %}

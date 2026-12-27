@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Order {{ part.name }}{% endblock %}
+{% block content %}
+<h1>Order {{ part.name }}</h1>
+{% if changed %}
+<p class="notice">This part was changed in the meantime. <a href="{{ request.path }}">Open it again.</a></p>
+{% elif errors %}
+<p class="notice">Not saved yet. Check the messages below.</p>
+{% endif %}
+<form class="card form" method="post" action="{{ request.path }}" autocomplete="off" novalidate>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="seen" value="{{ seen }}">
+  {% with price_label = "What you paid" %}
+  {% include "_price_fields.html" %}
+  {% endwith %}
+  <p>From now on its price counts in {{ "the cost of " ~ part.device.name if part.device else "Tied up" }}.</p>
+  <button class="button">Save order</button>
+</form>
+{% endblock %}

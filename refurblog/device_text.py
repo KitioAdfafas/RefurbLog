@@ -1,8 +1,9 @@
 """How a device and its details read as text."""
 
+import re
 from datetime import date
 
-from refurblog.models import DRIVE_TYPES, Cost, Device, Lot
+from refurblog.models import DRIVE_TYPES, HEALTHS, Cost, Device, Lot, Part
 from refurblog.money import money_text
 from refurblog.sums import cost_home, home_prices
 
@@ -62,6 +63,16 @@ def both_text(cents: int, currency: str, home_cents: int, home: str) -> str:
     """An amount as it was typed, and in the home currency if that is another one."""
     amount = money_text(cents, currency)
     return amount if currency == home else f"{amount} ({money_text(home_cents, home)})"
+
+
+def part_name(part: Part) -> str:
+    """The name of a part, and its health if that is not good, such as "Battery, weak"."""
+    return part.name if part.health == "good" else f"{part.name}, {HEALTHS[part.health].lower()}"
+
+
+def site_name(link: str) -> str:
+    """Where a shop link leads, such as "shop.com". The rest of the address can be very long."""
+    return re.split("[/?#]", link)[2]
 
 
 def month_text(day: date) -> str:

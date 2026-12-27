@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% from "_field_macros.html" import text_field with context %}
+{% block title %}{{ part.name }}, cancelled or refunded{% endblock %}
+{% block content %}
+{% if errors %}
+<p class="notice">Not saved yet. Check the messages below.</p>
+{% endif %}
+<form class="card form" method="post" action="{{ request.path }}" autocomplete="off" novalidate>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="seen" value="{{ seen }}">
+  <h1>Was {{ part.name }} cancelled or refunded?</h1>
+  <p>You paid {{ part.price_cents | both_text(part.currency, paid, home) }} for it.</p>
+  {{ text_field("lost", "What you did not get back, in " ~ part.currency,
+    "Leave it empty if you got everything back. The part is then to order again.", keys="decimal") }}
+  <p>What you lost {{ "stays in the cost of " ~ part.device.name if part.device else "counts as a loss in " ~ (month | month_text) }}.</p>
+  <button class="button">Save</button>
+  <a class="button quiet" href="{{ url_for('parts.show', part_id=part.id) }}">Keep the order</a>
+</form>
+{% endblock %}

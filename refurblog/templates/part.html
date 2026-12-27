@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% block title %}{{ part.name }}{% endblock %}
+{% block content %}
+{% set state, device = part.state, part.device %}
+{% set last = part.moves[-1] if part.moves else part %}
+{% if changed %}
+<p class="notice">This part was changed in the meantime. Check it again.</p>
+{% endif %}
+<section class="card form">
+  <div>
+    <h1>{{ part.name }}</h1>
+    <p>{{ PART_STATES[state] }}
+      {%- if state in NOT_IN_YET or state == "installed" %} {{ "in" if state == "installed" else "for" }}
+      {% if device %}<a href="{{ url_for('devices.show', device_id=device.id) }}">{{ device | device_name }}</a>{% else %}stock{% endif %}
+      {%- endif %}</p>
+    {% if loss %}
+    <p>This is a loss of {{ loss | money_text(home) }} in {{ part.state_on | month_text }}.</p>
+    {% elif state == "thrown_away" and device and values[-1] %}
+    <p>Its cost stays with <a href="{{ url_for('devices.show', device_id=device.id) }}">{{ device | device_name }}</a>.</p>
+    {% endif %}
+  </div>
+  <dl>
+    <dt>{{ "Planned price" if state == "to_order" else "Price" }}</dt>
+    <dd>
+      {%- if last.price_cents is not none %}{{ last.price_cents | both_text(last.currency, values[-1], home) }}
+      {%- else %}{{ "Not noted" if state == "to_order" else "None, it came with the device" }}{% endif -%}
+    </dd>
+    {% if part.moves and part.price_cents is not none %}
+    <dt>What you paid</dt>
+    <dd>{{ part.price_cents | both_text(part.currency, values[0], home) }}</dd>
+    {% endif %}
+    <dt>Kind</dt>
+    <dd>{{ PART_KINDS[part.kind] }}</dd>
+    <dt>Health</dt>
+    <dd>{{ HEALTHS[part.health] }}</dd>
+    <dt>Since</dt>
+    <dd>{{ part.state_on | day_text }}</dd>
+    {% if part.shop_url %}
+    <dt>Shop link</dt>
+    <dd><a href="{{ part.shop_url }}" target="_blank" rel="noopener noreferrer">{{ part.shop_url | site_name }}</a></dd>
+    {% endif %}
+  </dl>
+  {% for move in part.moves | reverse %}
+  <div>
+    <p>Taken out of <a href="{{ url_for('devices.show', device_id=move.device_id) }}">{{ move.device | device_name }}</a></p>
+    <p class="amount-line"><span>{{ move.taken_on | day_text }}</span>
+      <strong>{{ move.price_cents | both_text(move.currency, values[part.moves.index(move) + 1], home) }}</strong></p>
+  </div>
+  {% endfor %}
+  <div class="part-buttons">
+    {% if state == "to_order" %}
+    <a class="button" href="{{ url_for('parts.order', part_id=part.id) }}">Ordered</a>
+    {% elif state == "ordered" %}
+    <form method="post" action="{{ url_for('parts.arrived', part_id=part.id) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="seen" value="{{ seen }}">
+      <button class="button">Arrived</button>
+    </form>
+    {% endif %}
+    {% if state in ("ordered", "arrived") %}
+    <a class="button quiet" href="{{ url_for('parts.cancel', part_id=part.id) }}">Cancelled or refunded</a>
+    {% endif %}
+    <a class="button quiet half" href="{{ url_for('parts.edit', part_id=part.id) }}">Edit</a>
+    <a class="button quiet half" href="{{ url_for('parts.delete', part_id=part.id) }}">Delete</a>
+  </div>
+</section>
+{% endblock %}

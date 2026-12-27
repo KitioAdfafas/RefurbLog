@@ -25,6 +25,7 @@ from refurblog.models import CURRENCIES, PART_STATES, Cost, Device, Lot, Part, P
 from refurblog.money import to_home
 from refurblog.part_store import (
     cancel_order,
+    delete_part,
     order_part,
     part_arrived,
     part_state,
@@ -42,10 +43,12 @@ from refurblog.sums import (
     is_unsold,
     lot_sums,
     months,
+    part_list,
     part_values,
     pile_left,
     pile_of,
     stock_of,
+    without_part,
 )
 
 DECEMBER = date(2026, 12, 1)
@@ -962,3 +965,55 @@ def test_totals_of_the_pages_count_parts(app, owner, monkeypatch):
     # 21 in the Acer and 11 in stock, 4.42 of profit.
     assert "32 EUR" in home and "+4.42 EUR" in home and "1 part<" in home
     assert "32 EUR" in money and "December 2026" in money and "+4.42 EUR" in money
+
+
+# The lists of the Parts page, and what a deleted part changes
+
+
+def test_part_list_has_the_worth_of_every_part(db):
+    acer, dell = laptops(db, "Acer", "Dell")
+    ssd = stocked(db, acer)
+    ram = bought(db, cents=2000, state="in_stock", name="RAM")
+    battery, screen, free = (
+        bought(db, dell, cents, "to_order", name) for name, cents in (("Battery", 3500), ("Screen", None), ("Fan", 0))
+    )
+    in_stock = part_list(every_part(db), ("in_stock",), "EUR")
+    assert (in_stock.rows, in_stock.total, in_stock.without_price) == (((ssd, 1500), (ram, 2000)), 3500, 0)
+    planned = part_list(every_part(db), ("to_order",), "EUR")
+    assert planned.rows == ((battery, 3500), (screen, None), (free, 0))
+    assert (planned.total, planned.without_price) == (3500, 1)
+    assert part_list(every_part(db), ("to_order", "in_stock"), "MKD").total == 2 * 215250
+    nothing = part_list([], ("to_order",), "EUR")
+    assert (nothing.rows, nothing.total, nothing.without_price) == ((), 0, 0)
+
+
+def test_what_a_deleted_part_changes(db):
+    a, b, c = laptops(db, "A", "B", "C")
+    ssd = inside(db, a)
+    assert without_part(ssd, "EUR") == []
+    take(db, ssd, 1500)
+    assert without_part(ssd, "EUR") == [(a, 1500)]
+    put(db, ssd, b)
+    assert without_part(ssd, "EUR") == [(b, -1500), (a, 1500)]
+    take(db, ssd, 1200, to=c)
+    assert without_part(ssd, "EUR") == [(c, -1200), (b, -300), (a, 1500)]
+    # Back where it started, only the difference is left.
+    take(db, ssd, 1000, to=a)
+    assert without_part(ssd, "EUR") == [(a, 500), (c, -200), (b, -300)]
+    battery = bought(db, b, 3500, "to_order")
+    assert without_part(battery, "EUR") == []
+
+
+def test_deleting_changes_exactly_what_the_page_said(db):
+    a, b, c = laptops(db, "A", "B", "C")
+    others = [bought(db, a), inside(db, b), stocked(db, c, 700)]
+    ssd = inside(db, a)
+    take(db, ssd, 1500, to=b)
+    take(db, ssd, 1200)
+    move_on(db, ssd, throw_away)
+    said = dict(without_part(ssd, "MKD"))
+    before = {device: device_sums([device], "MKD")[device.id].cost for device in (a, b, c)}
+    delete_part(db, ssd.id)
+    after = {device: device_sums([device], "MKD")[device.id].cost for device in (a, b, c)}
+    assert {device: after[device] - before[device] for device in (a, b, c)} == {a: 92250, b: -92250, c: 0}
+    assert said == {a: 92250, b: -92250} and len(others) == 3

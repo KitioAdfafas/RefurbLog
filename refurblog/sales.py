@@ -12,12 +12,10 @@ from refurblog.models import CURRENCIES, EXPECTED_COLUMNS, PICK_STATUSES, Device
 from refurblog.money import gain_text, money_text, rate_text
 from refurblog.sale_store import SaleChanged, sale_state, sell_device, set_expected, undo_sale
 from refurblog.sums import device_sums, is_unsold
-from refurblog.typed import Typed
+from refurblog.typed import NO_AMOUNT, Typed
 
 # The biggest id SQLite knows. A longer one is simply an unknown address.
 sales = Blueprint("sales", __name__, url_prefix="/devices/<int(max=9223372036854775807):device_id>")
-
-NO_AMOUNT = "Type an amount, such as 120 or 120.50."
 
 
 def init_sales(app: Flask) -> None:
