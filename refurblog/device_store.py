@@ -4,6 +4,7 @@ Every function first ends the read that the login check left open, and then star
 That way SQLite lets saves at the same moment wait for each other instead of failing.
 """
 
+import hashlib
 from collections import defaultdict
 from datetime import date
 
@@ -13,7 +14,19 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload, selectinload
 from sqlalchemy.orm.attributes import set_committed_value
 
-from refurblog.models import NOT_HERE_YET, NOT_IN_YET, PRICE_COLUMNS, Base, Cost, Device, Lot, NumberDay, Part
+from refurblog.models import (
+    NOT_HERE_YET,
+    NOT_IN_YET,
+    PRICE,
+    PRICE_COLUMNS,
+    SALE_COLUMNS,
+    Base,
+    Cost,
+    Device,
+    Lot,
+    NumberDay,
+    Part,
+)
 from refurblog.money import is_even, split_evenly
 from refurblog.rates import remember_rate
 
@@ -24,6 +37,10 @@ class SaleDoesNotFit(ValueError):
 
 class PartDoesNotFit(ValueError):
     """This cannot be done with the part or the device from where it is now."""
+
+
+class DeviceChanged(Exception):
+    """The device is not what the page showed any more."""
 
 
 class PartsElsewhere(ValueError):
@@ -121,15 +138,33 @@ def change_device(db: Session, device_id: int, values: dict) -> bool:
     return True
 
 
-def delete_device(db: Session, device_id: int) -> None:
+def device_state(device: Device) -> str:
+    """The same as long as its price, its sale, its costs and its parts have not changed.
+
+    The costs of its lot and the other devices there count too, because the last device takes the lot with it.
+    """
+    lot = device.lot
+    rows = [[getattr(device, name) for name in PRICE_COLUMNS + SALE_COLUMNS]]
+    rows += [[lot.id, lot.total_cents, *(other.id for other in lot.devices)]] if lot else []
+    costs = [*device.costs, *(lot.costs if lot else ())]
+    rows += [[cost.id, cost.amount_cents, cost.currency, cost.rate] for cost in costs]
+    rows += [[part.id, part.state, *(getattr(part, name) for name in PRICE)] for part in device.parts]
+    return hashlib.sha256(repr(rows).encode()).hexdigest()
+
+
+def delete_device(db: Session, device_id: int, seen: str | None = None) -> None:
     """Delete a device for good, with its own costs and parts. Its number stays used.
 
     If it was in a lot, the others take over its share. A lot without devices is deleted too, with its costs.
-    Raises PartsElsewhere if there are any.
+    Raises PartsElsewhere if there are any. With `seen`, raises DeviceChanged if that is not its device_state,
+    because something that the page did not show would be gone too.
     """
     if not start_change(db, Device, device_id):
         return
     device = db.get(Device, device_id)
+    if seen is not None and device_state(device) != seen:
+        db.rollback()
+        raise DeviceChanged
     if parts_elsewhere(device):
         db.rollback()
         raise PartsElsewhere

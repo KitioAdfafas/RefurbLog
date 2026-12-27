@@ -5,8 +5,17 @@ from flask import Blueprint, Flask, Response, abort, redirect, render_template, 
 from refurblog import device_text
 from refurblog.database import get_db, home_currency
 from refurblog.device_form import FOLDED, fields_of, new_fields, read_device, read_status
-from refurblog.device_store import SaleDoesNotFit, add_device, change_device, delete_device
-from refurblog.models import CONDITIONS, DRIVE_TYPES, GRADES, PICK_STATUSES, STATUSES, TYPES, Device
+from refurblog.device_store import (
+    DeviceChanged,
+    PartsElsewhere,
+    SaleDoesNotFit,
+    add_device,
+    change_device,
+    delete_device,
+    device_state,
+    parts_elsewhere,
+)
+from refurblog.models import CONDITIONS, DRIVE_TYPES, GRADES, PICK_STATUSES, STATUSES, TYPES, Device, Part
 from refurblog.once import form_key, new_key
 from refurblog.sums import DeviceSums, device_sums
 
@@ -97,10 +106,13 @@ def status(device_id: int):
 def delete(device_id: int):
     """Ask first, then delete the device for good."""
     if request.method != "POST":
-        device = _device_or_404(device_id)
-        return render_template("device_delete.html", device=device, sums=_sums(device))
-    # After a double tap the device is already gone, which is what was asked for.
-    delete_device(get_db(), device_id)
+        return _delete_page(_device_or_404(device_id))
+    try:
+        # After a double tap the device is already gone, which is what was asked for.
+        delete_device(get_db(), device_id, request.form.get("seen"))
+    except (DeviceChanged, PartsElsewhere):
+        # The page then says what is deleted now, or why it cannot be.
+        return _delete_page(_device_or_404(device_id), changed=True), 409
     return redirect(url_for("pages.home"))
 
 
@@ -137,6 +149,24 @@ def _sums(device: Device) -> DeviceSums:
 
 def _device_page(device: Device, typed: dict, errors: dict) -> str:
     return render_template("device.html", device=device, sums=_sums(device), typed=typed, errors=errors)
+
+
+def _delete_page(device: Device, changed: bool = False) -> str:
+    return render_template(
+        "device_delete.html",
+        device=device,
+        sums=_sums(device),
+        elsewhere=[(part, _why_it_matters(part, device)) for part in parts_elsewhere(device)],
+        seen=device_state(device),
+        changed=changed,
+    )
+
+
+def _why_it_matters(part: Part, device: Device) -> str:
+    """Where a part of this device is now, or which other one it is from."""
+    if part.device_id != device.id:
+        return device_text.part_place(part)
+    return f"is from {[move.device.name for move in part.moves if move.device_id != device.id][-1]}"
 
 
 def _edit_page(device: Device, typed: dict, errors: dict) -> str:

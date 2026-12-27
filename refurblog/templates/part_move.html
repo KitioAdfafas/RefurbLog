@@ -1,0 +1,24 @@
+{# The price a part was taken out of a device for. #}
+{% extends "base.html" %}
+{% set title = "Price of " ~ part.name ~ " out of " ~ move.device.name %}
+{% block title %}{{ title }}{% endblock %}
+{% block content %}
+<h1>{{ title }}</h1>
+{% if changed %}
+<p class="notice">This part was changed in the meantime. <a href="{{ request.path }}">Open it again.</a></p>
+{% elif errors %}
+<p class="notice">Not saved yet. Check the messages below.</p>
+{% endif %}
+<form class="card form" method="post" action="{{ request.path }}" autocomplete="off" novalidate>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="seen" value="{{ seen }}">
+  {% with price_label = "What was it worth?" %}
+  {% include "_price_fields.html" %}
+  {% endwith %}
+  <p>This comes off the cost of {{ move.device.name }} and moves with the part.</p>
+  {% for device in sold %}
+  <p>This price counts in the profit of {{ device.name }} in {{ device.sold_on | month_text }}.</p>
+  {% endfor %}
+  <button class="button">Save changes</button>
+</form>
+{% endblock %}

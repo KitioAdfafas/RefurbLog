@@ -1,10 +1,11 @@
-{# Every part of what a device cost, with a bar. Uses sums. With `linked`, a line opens its cost or its lot. #}
+{# Every part of what a device cost, with a bar. Uses sums. With `linked`, a line opens its cost, part or lot. #}
 <ul class="costs bars">
   {% for line in sums.lines %}
-  {% set cost = line.cost %}
+  {% set cost, part = line.cost, line.part %}
+  {% set opens = linked and (cost or part) %}
   <li>
-    {% if cost and linked %}
-    <a href="{{ url_for('lots.show', lot_id=cost.lot_id) if cost.lot_id else url_for('costs.edit', cost_id=cost.id) }}">
+    {% if opens %}
+    <a href="{{ url_for('parts.show', part_id=part.id) if part else url_for('lots.show', lot_id=cost.lot_id) if cost.lot_id else url_for('costs.edit', cost_id=cost.id) }}">
     {% else %}
     <div>
     {% endif %}
@@ -14,7 +15,7 @@
       {% endif %}
       <svg class="bar" height="14" aria-hidden="true"><rect width="{{ sums.percent(line) }}%" height="14" rx="3"/></svg>
       <strong>{{ line.cents | money_text }}</strong>
-    {{ "</a>" | safe if cost and linked else "</div>" | safe }}
+    {{ "</a>" | safe if opens else "</div>" | safe }}
   </li>
   {% endfor %}
 </ul>

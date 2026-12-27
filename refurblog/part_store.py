@@ -25,8 +25,13 @@ class PartChanged(Exception):
 
 
 def part_state(part: Part) -> str:
-    """The same as long as the part has not moved, and neither its price nor its sale has changed."""
-    rest = part.state_on, *(getattr(part, name) for name in PRICE + SOLD)
+    """The same as long as the part has not moved, and neither its health nor any of its amounts has changed.
+
+    The sales of the devices it was in count too, because its amounts are then in the profit of a month.
+    """
+    rest = [part.state_on, part.health, *(getattr(part, name) for name in PRICE + SOLD)]
+    rest += [getattr(move, name) for move in part.moves for name in PRICE]
+    rest += [device and device.sold_on for device in (*(move.device for move in part.moves), part.device)]
     return " ".join(map(str, (_place(part.state, part.device_id, part.moves), *rest)))
 
 
@@ -65,13 +70,15 @@ def change_part(db: Session, part_id: int, values: dict, seen: str) -> bool:
 
     An old page would bring back a price from before it was ordered, so `seen` matters here too. Only a
     part to order can get its price later or lose it. For any other one, money would come from nowhere or
-    disappear.
+    disappear. With another health, the buyer does not know yet.
     """
     if not start_change(db, Part, part_id):
         return False
     part = db.get(Part, part_id)
     with _all_or_nothing(db):
         if _still_to_do(part, seen, PART_STATES, values):
+            if values.get("health", part.health) != part.health:
+                values = {"buyer_told": False} | values
             had_price, old_rate = part.price_cents is not None, (part.currency, part.rate)
             set_values(part, values)
             if part.state != "to_order" and (part.price_cents is not None) != had_price:
@@ -228,14 +235,19 @@ def undo_part_sale(db: Session, part_id: int, day: date, seen: str) -> bool:
     return True
 
 
-def change_move(db: Session, move_id: int, price: dict) -> bool:
-    """Change the price a part was taken out for. Returns False if that is gone."""
+def change_move(db: Session, move_id: int, price: dict, seen: str | None = None) -> bool:
+    """Change the price a part was taken out for. Returns False if that is gone.
+
+    With `seen`, raises PartChanged if the part is not what the page showed.
+    """
     if not start_change(db, PartMove, move_id):
         return False
     move = db.get(PartMove, move_id)
+    price = _only_price(price)
     with _all_or_nothing(db):
-        _remember_new_rate(db, (price["currency"], price["rate"]), (move.currency, move.rate))
-        set_values(move, _only_price(price))
+        if seen is None or _still_to_do(move.part, seen, PART_STATES, price, move):
+            _remember_new_rate(db, (price["currency"], price["rate"]), (move.currency, move.rate))
+            set_values(move, price)
     return True
 
 
@@ -265,10 +277,15 @@ def _all_or_nothing(db: Session) -> Iterator[None]:
         raise
 
 
-def _still_to_do(part: Part, seen: str, states: Container[str], values: dict | None = None) -> bool:
-    """False if the part already is what these values want, because the same form was sent twice."""
+def _still_to_do(
+    part: Part, seen: str, states: Container[str], values: dict | None = None, move: PartMove | None = None
+) -> bool:
+    """False if the part, or this move of it, already is what these values want.
+
+    That happens when the same form was sent twice.
+    """
     if part_state(part) != seen:
-        if values and all(getattr(part, name) == value for name, value in values.items()):
+        if values and all(getattr(move or part, name) == value for name, value in values.items()):
             return False
         raise PartChanged
     if part.state not in states:

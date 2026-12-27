@@ -1,10 +1,11 @@
 """Turns what was typed about a part into values, or into messages about mistakes."""
 
 from collections.abc import Mapping
+from datetime import date
 
 from refurblog.device_store import today
 from refurblog.lot_form import read_id
-from refurblog.models import CURRENCIES, HEALTHS, PART_KINDS, PRICE, Part
+from refurblog.models import CURRENCIES, HEALTHS, PART_KINDS, PRICE, Device, Part, PartMove
 from refurblog.money import money_text, rate_text
 from refurblog.typed import NO_AMOUNT, Typed
 
@@ -33,13 +34,26 @@ def part_fields(part: Part, home: str) -> dict[str, str]:
     return {
         "name": part.name,
         "kind": part.kind,
-        "price": "" if part.price_cents is None else money_text(part.price_cents),
-        "currency": part.currency or home,
-        "rate": rate_text(part.rate) if part.rate else "",
-        "rate_for": part.currency or "",
         "shop_url": part.shop_url,
         "health": part.health,
+        **price_fields(part, home),
     }
+
+
+def price_fields(row: Part | PartMove, home: str) -> dict[str, str]:
+    """What the fields of a price start with. Without one they are empty."""
+    return {
+        "price": "" if row.price_cents is None else money_text(row.price_cents),
+        "currency": row.currency or home,
+        "rate": rate_text(row.rate) if row.rate else "",
+        "rate_for": row.currency or "",
+    }
+
+
+def take_out_fields(part: Part, home: str) -> dict[str, str]:
+    """What each field starts with when a part is taken out. The price is the one that counts until now."""
+    last = part.moves[-1] if part.moves else part
+    return price_fields(last, home) | {"device": "", "taken_on": today().isoformat()}
 
 
 def can_have_price(part: Part) -> bool:
@@ -73,10 +87,22 @@ def read_part(form: Mapping[str, str], home: str, part: Part | None = None) -> t
     return values, typed.errors
 
 
-def read_order(form: Mapping[str, str], home: str) -> tuple[dict, dict]:
-    """The same for the price of a part that is ordered now."""
+def read_price(form: Mapping[str, str], home: str) -> tuple[dict, dict]:
+    """The same for a page that only asks for a price, which it needs."""
     typed = Typed(form)
     return _read_price(typed, home, needed=True), typed.errors
+
+
+def read_take_out(
+    form: Mapping[str, str], home: str, device: Device | None
+) -> tuple[dict, date | None, dict]:
+    """The price and the date of a part that is taken out of this device, and the messages."""
+    typed = Typed(form)
+    price = _read_price(typed, home, needed=True)
+    day = typed.day("taken_on", "Type the date you took it out.")
+    if day and device and device.got_on and day < device.got_on:
+        typed.errors.setdefault("taken_on", f"This is before the date you got {device.name}.")
+    return price, day, typed.errors
 
 
 def read_lost(form: Mapping[str, str], part: Part) -> tuple[dict | None, dict]:

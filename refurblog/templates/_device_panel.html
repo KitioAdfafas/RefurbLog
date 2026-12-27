@@ -21,7 +21,10 @@
         <p class="total"><span>Profit</span><strong>{{ sums.profit | signed_text(currency) }}</strong></p>
         <p class="hint">Sold for {{ device.sold_cents | both_text(device.sold_currency, sums.sold_for, currency) }} on {{ device.sold_on | day_text }}</p>
         {% elif sums.lines %}
-        <p class="total"><span>{{ "Break-even price" if sums.has_price else "Costs so far" }}</span><strong>{{ sums.cost | money_text(currency) }}</strong></p>
+        <p class="total"><span>{{ "Break-even price" if sums.has_price else "Costs so far" }}</span><strong>{{ sums.break_even | money_text(currency) }}</strong></p>
+        {% if sums.cost | below_zero %}
+        <p class="hint">Its parts were worth {{ sums.cost | below_zero | money_text(currency) }} more than {{ "it cost" if sums.has_price else "you spent on it so far" }}.</p>
+        {% endif %}
         {% endif %}
         {% if not sums.has_price %}
         <p class="hint">No price noted yet.</p>

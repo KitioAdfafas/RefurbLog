@@ -19,8 +19,10 @@
   {% endif %}
 </section>
 {% else %}
+{% set not_in_yet = device.parts | selectattr("state", "in", NOT_IN_YET) | list %}
 {% if changed %}
-<p class="notice">This sale was changed in the meantime. <a href="{{ request.path }}">Open it again.</a></p>
+{# Only the state of a device that is not sold yet has a colon. #}
+<p class="notice">This {{ "device" if not_in_yet or ":" in seen else "sale" }} was changed in the meantime. <a href="{{ request.path }}">Open it again.</a></p>
 {% elif errors %}
 <p class="notice">Not saved yet. Check the messages below.</p>
 {% endif %}
@@ -35,7 +37,13 @@
     <input type="date" id="sold_on" name="sold_on" value="{{ typed.sold_on }}"{{ described("sold_on", "") }}>
     {{ below("sold_on", "") }}
   </div>
-  <p>Break-even price: <strong>{{ cost | money_text(home_currency()) }}</strong></p>
+  <p>Break-even price: <strong>{{ sums.sale_break_even | money_text(home_currency()) }}</strong></p>
+  {% if sums.sale_cost | below_zero %}
+  <p>Its parts were worth {{ sums.sale_cost | below_zero | money_text(home_currency()) }} more than it cost.</p>
+  {% endif %}
+  {% for part in not_in_yet %}
+  <p>{{ part.name }} is not in it yet. It {{ "stays on the shopping list" if part.state == "to_order" else "goes to stock" }}.</p>
+  {% endfor %}
   <button class="button">{{ "Save changes" if device.sold_on else "Save sale" }}</button>
 </form>
 {% endif %}

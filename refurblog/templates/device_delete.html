@@ -1,8 +1,23 @@
 {% extends "base.html" %}
 {% block title %}Delete {{ device | device_name }}{% endblock %}
 {% block content %}
+{% if changed %}
+<p class="notice">This device was changed in the meantime. Check it again.</p>
+{% endif %}
+{% if elsewhere %}
+<section class="card form">
+  <h1>Delete {{ device | device_name }}?</h1>
+  <p>It cannot be deleted, because
+    {% for part, why in elsewhere %}
+    its <a href="{{ url_for('parts.show', part_id=part.id) }}">{{ part.name }}</a> {{ why }}
+    {%- if not loop.last %}, and{% endif %}
+    {%- endfor %}.</p>
+  <a class="button" href="{{ url_for('devices.show', device_id=device.id) }}">Keep it</a>
+</section>
+{% else %}
 <form class="card form" method="post" action="{{ url_for('devices.delete', device_id=device.id) }}">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="seen" value="{{ seen }}">
   <h1>Delete {{ device | device_name }}{% if device.number %} <span class="unbroken">({{ device.number }})?</span>{% else %}?{% endif %}</h1>
   <p>This cannot be undone.{% if device.number %} Its number will not be used again.{% endif %}</p>
   {% set lot, price = device.lot, device.price_cents %}
@@ -32,4 +47,5 @@
   <button class="button">Delete for good</button>
   <a class="button quiet" href="{{ url_for('devices.show', device_id=device.id) }}">Keep it</a>
 </form>
+{% endif %}
 {% endblock %}

@@ -52,7 +52,7 @@ def home():
     # Nothing noted is not the same as a cost of 0.
     costs = {device_id: own.cost if own.lines else None for device_id, own in sums.items()}
     day = today()
-    groups = arrange(devices, costs, view, day)
+    groups = arrange(devices, costs, view, day, currency)
     # Compared as text, so any nonsense in the address is simply not found.
     asked = next((device for device in devices if str(device.id) == request.args.get("device")), None)
     # The search can leave out the device that was open.
@@ -63,7 +63,6 @@ def home():
         has_devices=bool(devices),
         view=view,
         currency=currency,
-        costs=costs,
         sums=sums,
         groups=groups,
         asked=asked,
@@ -76,10 +75,13 @@ def home():
 
 
 def tied_up_bar(devices: list[Device], sums: Mapping[int, DeviceSums], opened: Device | None) -> list[BarPart]:
-    """Every unsold device, as wide as its cost. One that is too thin to see has no part, such as a free one."""
+    """Every unsold device, as wide as its cost. One that is too thin to see has no part, such as a free one.
+
+    The same goes for one whose parts were worth more than it cost.
+    """
     unsold = [device for device in devices if is_unsold(device)]
     unsold.sort(key=lambda device: (BAR_PLACES[device.status], -sums[device.id].cost))
-    parts = bar_parts([sums[device.id].cost for device in unsold])
+    parts = bar_parts([sums[device.id].break_even for device in unsold])
     return [
         BarPart(
             device, sums[device.id].cost, _percent(start), _percent(width),

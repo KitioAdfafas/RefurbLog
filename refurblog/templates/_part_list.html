@@ -1,0 +1,25 @@
+{# The parts that are in a device or meant for it. The ones that were thrown away come last. Uses device. #}
+{% set gone = device.parts | selectattr("state", "equalto", "thrown_away") | list %}
+{% if device.parts or not device.sold_on %}
+<section class="device-parts">
+  <div class="title-line">
+    <h2>Parts</h2>
+    {% if not device.sold_on %}
+    <a class="button quiet" href="{{ url_for('parts.add', device=device.id) }}">Add part</a>
+    {% endif %}
+  </div>
+  {% if device.parts %}
+  <ul class="own-parts">
+    {% for part in device.parts | rejectattr("state", "equalto", "thrown_away") | list + gone %}
+    <li>
+      <a href="{{ url_for('parts.show', part_id=part.id) }}">
+        <span class="what">{{ part | part_name }}</span>
+        <span class="where">{{ PART_STATES[part.state] }}
+          {%- if part.state in NOT_IN_YET and part.price_cents is not none %}, {{ part.price_cents | money_text(part.currency) }}{% endif %}</span>
+      </a>
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+</section>
+{% endif %}

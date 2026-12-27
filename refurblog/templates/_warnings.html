@@ -1,0 +1,14 @@
+{# A warning for every weak or dead part of a device that the buyer does not know about. Uses device. #}
+{% for part in device.parts if part is weak %}
+<section class="warning" aria-label="Warning">
+  <p>{{ part.name }} is {{ HEALTHS[part.health] | lower }}</p>
+  {% if not device.sold_on and device.status != "for_parts" %}
+  <a class="button quiet" href="{{ url_for('parts.add', device=device.id, kind=part.kind) }}">Order a new one</a>
+  {% endif %}
+  <form method="post" action="{{ url_for('parts.told', part_id=part.id) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="seen" value="{{ part | part_state }}">
+    <button class="button quiet">The buyer knows</button>
+  </form>
+</section>
+{% endfor %}

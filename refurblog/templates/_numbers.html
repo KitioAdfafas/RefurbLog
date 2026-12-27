@@ -1,9 +1,12 @@
 {# The four numbers, and a bar with a part for every unsold device. Uses numbers, bar, currency, view, picked and today. #}
 <section class="numbers{{ ' unasked' if not picked }}" aria-label="Overview">
-  {% set tied_up = numbers.tied_up | money_text(currency) %}
-  <div class="stat tied{{ ' long' if tied_up | length > 12 }}">
+  {% set tied_up = numbers.tied_up_shown | money_text(currency) %}
+  <div class="stat tied{{ ' long' if tied_up | length > 12 }}{{ ' over' if numbers.tied_up | below_zero }}">
     <span>Tied up</span>
     <strong>{{ tied_up }}</strong>
+    {% if numbers.tied_up | below_zero %}
+    <small>Your parts brought in {{ numbers.tied_up | below_zero | money_text(currency) }} more than your devices cost.</small>
+    {% endif %}
     {% if numbers.without_price %}
     <small>{{ "1 device has" if numbers.without_price == 1 else numbers.without_price ~ " devices have" }} no price yet</small>
     {% endif %}

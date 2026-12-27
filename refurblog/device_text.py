@@ -3,7 +3,7 @@
 import re
 from datetime import date
 
-from refurblog.models import DRIVE_TYPES, HEALTHS, Cost, Device, Lot, Part
+from refurblog.models import DRIVE_TYPES, HEALTHS, PART_KINDS, Cost, Device, Lot, Part
 from refurblog.money import money_text
 from refurblog.sums import cost_home, home_prices
 
@@ -68,6 +68,19 @@ def both_text(cents: int, currency: str, home_cents: int, home: str) -> str:
 def part_name(part: Part) -> str:
     """The name of a part, and its health if that is not good, such as "Battery, weak"."""
     return part.name if part.health == "good" else f"{part.name}, {HEALTHS[part.health].lower()}"
+
+
+def kind_text(kind: str) -> str:
+    """The kind of a part inside a sentence, such as "battery" or "RAM"."""
+    text = PART_KINDS[kind]
+    return "part" if kind == "other" else text if text.isupper() else text.lower()
+
+
+def part_place(part: Part) -> str:
+    """Where a part is that came out of a device, such as "is in stock". For a sentence that starts with it."""
+    if part.state == "installed":
+        return f"is in {part.device.name}"
+    return {"in_stock": "is in stock", "sold": "was sold"}.get(part.state, "was thrown away")
 
 
 def site_name(link: str) -> str:

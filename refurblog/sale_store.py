@@ -7,12 +7,12 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from refurblog.device_store import SaleDoesNotFit, check_sale, release_parts, set_values, start_change
-from refurblog.models import EXPECTED_COLUMNS, SALE_COLUMNS, Device
+from refurblog.models import EXPECTED_COLUMNS, NOT_IN_YET, SALE_COLUMNS, Device
 from refurblog.rates import remember_rate
 
 
 class SaleChanged(Exception):
-    """The sale is not the one that the page showed any more."""
+    """The sale, or what stays with you after it, is not what the page showed any more."""
 
 
 def sell_device(db: Session, device_id: int, sale: dict, seen: str | None = None) -> bool:
@@ -29,6 +29,7 @@ def undo_sale(db: Session, device_id: int, status: str, seen: str | None = None)
     """Take a sale back and give the device this status. Returns False if the device is gone.
 
     One from the For parts pile goes back there. Its costs stay. Undoing twice does nothing the second time.
+    The next buyer does not know yet which of its parts are weak or dead.
     `seen` is the same as in sell_device.
     """
     values = dict.fromkeys(SALE_COLUMNS) | {"status": status}
@@ -41,8 +42,14 @@ def set_expected(db: Session, device_id: int, expected: dict) -> bool:
 
 
 def sale_state(device: Device) -> str:
-    """The same as long as the sale has not changed. Empty for a device that is not sold."""
-    return "" if device.sold_on is None else " ".join(str(getattr(device, name)) for name in SALE_COLUMNS)
+    """The same as long as the sale has not changed, and no other parts would stay with you.
+
+    Empty for a device that is not sold and has every part in it.
+    """
+    if device.sold_on is not None:
+        return " ".join(str(getattr(device, name)) for name in SALE_COLUMNS)
+    waiting = [part for part in device.parts if part.state in NOT_IN_YET]
+    return " ".join(f"{part.id}:{'to_order' if part.state == 'to_order' else 'to_stock'}" for part in waiting)
 
 
 def _change(
@@ -71,6 +78,9 @@ def _change(
     try:
         if device.sold_on is None and values.get("sold_on"):
             release_parts(device)
+        if only_sold:
+            for part in device.parts:
+                part.buyer_told = False
         set_values(device, values)
         check_sale(device)
         # An old amount keeps its old rate, which must not become the last one again.

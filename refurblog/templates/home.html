@@ -74,7 +74,7 @@
             <span class="specs">{{ device | specs_line }}</span>
             <i class="square status-{{ device.status }}"></i>
             <span class="state">{{ STATUSES[device.status] }}</span>
-            <span class="amount">{{ costs[device.id] | money_text if costs[device.id] is not none }}</span>
+            <span class="amount">{{ sums[device.id].break_even | money_text if sums[device.id].lines }}</span>
             <span class="small-number">{{ device.number or "" }}</span>
           </a>
           {% if open %}

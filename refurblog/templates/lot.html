@@ -35,12 +35,13 @@
         <strong>{{ device | device_name }}</strong>
         <span class="amount">
           {%- if own.profit is not none %}<span class="unseen">Profit </span><b>{{ own.profit | signed_text }}</b>
-          {%- elif own.lines %}<span class="unseen">Cost </span>{{ own.cost | money_text }}{% endif -%}
+          {%- elif own.lines %}<span class="unseen">Cost </span>{{ own.break_even | money_text }}{% endif -%}
         </span>
         <span class="state">{{ STATUSES[device.status] }}</span>
         <span class="small-number">{{ device.number or "" }}</span>
         {% if own.sold_for is not none %}
-        <span class="detail">Cost {{ own.cost | money_text }}, sold for {{ own.sold_for | money_text }}</span>
+        <span class="detail">Cost {{ own.break_even | money_text }}, sold for {{ own.sold_for | money_text }}
+          {%- if own.cost | below_zero %}. Its parts were worth {{ own.cost | below_zero | money_text }} more than it cost.{% endif %}</span>
         {% elif own.lines and not own.has_price %}
         <span class="detail">No price</span>
         {% endif %}

@@ -57,6 +57,11 @@ class DeviceSums:
         return self.cost - self.not_in_yet
 
     @property
+    def sale_break_even(self) -> int:
+        """The lowest price without a loss if you sold it now."""
+        return max(self.sale_cost, 0)
+
+    @property
     def price(self) -> int | None:
         """What was paid for it, or its share of the lot."""
         return self.lines[0].cents if self.has_price else None
@@ -163,6 +168,11 @@ class Numbers:
     planned: int  # for the parts to order
     planned_unknown: int  # parts to order without a price
 
+    @property
+    def tied_up_shown(self) -> int:
+        """Nobody can have less than nothing tied up, also if the parts brought in more than everything cost."""
+        return max(self.tied_up, 0)
+
 
 @dataclass(frozen=True)
 class PileRow:
@@ -193,10 +203,9 @@ class PartList:
         return sum(cents is None for _, cents in self.rows)
 
 
-def known_total(amounts: Iterable[int | None]) -> int | None:
-    """The sum of the amounts that are noted, or None if none is."""
-    known = [cents for cents in amounts if cents is not None]
-    return sum(known) if known else None
+def below_zero(cents: int) -> int:
+    """How far an amount is below 0. The pages then show 0, and this beside it so that no money disappears."""
+    return max(-cents, 0)
 
 
 def is_unsold(device: Device) -> bool:

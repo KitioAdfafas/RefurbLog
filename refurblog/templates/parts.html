@@ -27,6 +27,8 @@
       <input type="hidden" name="seen" value="{{ part | part_state }}">
       <button class="button quiet">Arrived<span class="unseen">, {{ part.name }}</span></button>
     </form>
+    {% elif state == "arrived" %}
+    <a class="button quiet" href="{{ url_for('parts.put_into', part_id=part.id) }}">Put in<span class="unseen">, {{ part.name }}</span></a>
     {% endif %}
   </li>
   {% endfor %}
@@ -58,11 +60,28 @@
     </section>
     {% endif %}
   </div>
-  {% if stock.rows %}
-  <section class="card part-list">
-    <h2>In stock <span>{{ stock.total | money_text(currency) }}</span></h2>
-    {{ rows(stock) }}
-  </section>
+  {% if stock.rows or weak %}
+  <div class="part-lists">
+    {% if stock.rows %}
+    <section class="card part-list">
+      <h2>In stock <span>{{ stock.total | money_text(currency) }}</span></h2>
+      {{ rows(stock) }}
+    </section>
+    {% endif %}
+    {% if weak %}
+    <section class="card part-list">
+      <h2>Weak or dead</h2>
+      <ul class="part-rows">
+        {% for part in weak %}
+        <li>
+          <a class="what" href="{{ url_for('parts.show', part_id=part.id) }}">{{ part | part_name }}</a>
+          <span class="note">In {{ devices[part.device_id] | device_name }}</span>
+        </li>
+        {% endfor %}
+      </ul>
+    </section>
+    {% endif %}
+  </div>
   {% endif %}
 </div>
 {% endblock %}

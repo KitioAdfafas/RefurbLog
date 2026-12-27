@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% from "_field_macros.html" import described, below, pick_field with context %}
+{% set device = part.device %}
+{% set title = "Take " ~ part.name ~ " out of " ~ device.name %}
+{% block title %}{{ title }}{% endblock %}
+{% block content %}
+<h1>{{ title }}</h1>
+{% if changed %}
+<p class="notice">This part was changed in the meantime.{% if not device.sold_on %} <a href="{{ request.path }}">Open it again.</a>{% endif %}</p>
+{% elif errors %}
+<p class="notice">Not saved yet. Check the messages below.</p>
+{% endif %}
+{% if device.sold_on %}
+<section class="card form">
+  <p>{{ device.name }} is sold. Undo its sale first.</p>
+  <a class="button" href="{{ url_for('devices.show', device_id=device.id) }}">Open device</a>
+</section>
+{% else %}
+<form class="card form" method="post" action="{{ request.path }}" autocomplete="off" novalidate>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="seen" value="{{ seen }}">
+  {% with price_label = "What is it worth?" %}
+  {% include "_price_fields.html" %}
+  {% endwith %}
+  <p>This comes off the cost of {{ device.name }} and moves with it.</p>
+  {{ pick_field("device", "Where does it go?", devices, "Stock") }}
+  <div class="field">
+    <label for="taken_on">Date</label>
+    <input type="date" id="taken_on" name="taken_on" value="{{ typed.taken_on }}"{{ described("taken_on", "") }}>
+    {{ below("taken_on", "") }}
+  </div>
+  <button class="button">Take out</button>
+</form>
+{% endif %}
+{% endblock %}

@@ -133,7 +133,7 @@ def test_order_arrive_and_stock(app, dell):
         assert (answer.status_code, answer.location) == (302, "/parts")
     assert lists(dell) == {
         "To order": [],
-        "On the way and arrived": ['Battery 35 For Dell 14", arrived'],
+        "On the way and arrived": ['Battery 35 For Dell 14", arrived Put in'],
         "In stock 20 EUR": ["RAM 8 GB, weak 20"],
     }
     assert [(part["state"], part["state_on"], part["device_id"]) for part in saved_parts(app)] == [
@@ -337,11 +337,11 @@ def test_save_tapped_twice_adds_one_part(app, owner):
         {**FOR_DELL, "where": "ordered"}, ['Ordered for Dell 14"', "Price 35 EUR"],
         ["Arrived", "Cancelled or refunded", "Edit", "Delete"],
     ),
-    ({**FOR_DELL, "where": "here"}, ['Arrived for Dell 14"'], ["Cancelled or refunded", "Edit", "Delete"]),
-    ({"where": "here", "price": "20"}, ["In stock", "Price 20 EUR"], ["Edit", "Delete"]),
+    ({**FOR_DELL, "where": "here"}, ['Arrived for Dell 14"'], ["Put in", "Cancelled or refunded", "Edit", "Delete"]),
+    ({"where": "here", "price": "20"}, ["In stock", "Price 20 EUR"], ["Put in", "Edit", "Delete"]),
     (
         {"where": "installed", "device": "1", "health": "dead"},
-        ['Installed in Dell 14"', "Price None, it came with the device", "Health Dead"], ["Edit", "Delete"],
+        ['Installed in Dell 14"', "Price None, it came with the device", "Health Dead"], ["Take out", "Edit", "Delete"],
     ),
 ])
 def test_page_of_a_part(dell, fields, texts, buttons):
@@ -383,7 +383,7 @@ def test_every_move_in_another_currency(app, client):
         for cents, rate, to_device in ((1500, 61_500_000, 2), (1000, 60_000_000, None)):
             price = {"price_cents": cents, "currency": "EUR", "rate": rate}
             assert take_out(db, 1, price, today(), part_state(db.get(Part, 1)), to_device)
-    page, day = words(client.get("/parts/1")), day_text(today())
+    page, day = words(client.get("/parts/1")).replace(" Change this price", ""), day_text(today())
     assert f"Taken out of Dell {day} 10 EUR (600 MKD) Taken out of Old Acer {day} 15 EUR (922.50 MKD)" in page
     assert "In stock Price 10 EUR (600 MKD)" in page
 

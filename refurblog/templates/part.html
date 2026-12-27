@@ -6,6 +6,9 @@
 {% if changed %}
 <p class="notice">This part was changed in the meantime. Check it again.</p>
 {% endif %}
+{% for other in other_specs %}
+<p class="notice">Check the specs of <a href="{{ url_for('devices.edit', device_id=other.id) }}">{{ other | device_name }}</a>.</p>
+{% endfor %}
 <section class="card form">
   <div>
     <h1>{{ part.name }}</h1>
@@ -32,7 +35,7 @@
     <dt>Kind</dt>
     <dd>{{ PART_KINDS[part.kind] }}</dd>
     <dt>Health</dt>
-    <dd>{{ HEALTHS[part.health] }}</dd>
+    <dd>{{ HEALTHS[part.health] }}{% if part.buyer_told %}, the buyer knows{% endif %}</dd>
     <dt>Since</dt>
     <dd>{{ part.state_on | day_text }}</dd>
     {% if part.shop_url %}
@@ -45,6 +48,7 @@
     <p>Taken out of <a href="{{ url_for('devices.show', device_id=move.device_id) }}">{{ move.device | device_name }}</a></p>
     <p class="amount-line"><span>{{ move.taken_on | day_text }}</span>
       <strong>{{ move.price_cents | both_text(move.currency, values[part.moves.index(move) + 1], home) }}</strong></p>
+    <a class="line-link" href="{{ url_for('moves.change_price', move_id=move.id) }}">Change this price</a>
   </div>
   {% endfor %}
   <div class="part-buttons">
@@ -56,6 +60,10 @@
       <input type="hidden" name="seen" value="{{ seen }}">
       <button class="button">Arrived</button>
     </form>
+    {% elif state in ("arrived", "in_stock") %}
+    <a class="button" href="{{ url_for('parts.put_into', part_id=part.id) }}">Put in</a>
+    {% elif state == "installed" and not device.sold_on %}
+    <a class="button" href="{{ url_for('parts.take_out_of', part_id=part.id) }}">Take out</a>
     {% endif %}
     {% if state in ("ordered", "arrived") %}
     <a class="button quiet" href="{{ url_for('parts.cancel', part_id=part.id) }}">Cancelled or refunded</a>

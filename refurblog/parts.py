@@ -1,49 +1,83 @@
-"""The shopping list and the stock, and the pages to add, order, change and delete a part."""
+"""The shopping list and the stock, and the pages to add, order, move, change and delete a part."""
 
 from collections.abc import Callable
+from functools import partial
 
 from flask import Blueprint, Flask, Response, abort, redirect, render_template, request, url_for
 from sqlalchemy import select
 
 from refurblog.database import get_db, home_currency
 from refurblog.device_store import PartDoesNotFit, every_part, today
-from refurblog.device_text import month_text, part_name, site_name
-from refurblog.models import HEALTHS, NOT_IN_YET, PART_KINDS, PART_STATES, Device, Part
+from refurblog.device_text import kind_text, month_text, part_name, site_name
+from refurblog.lot_form import read_id
+from refurblog.models import HEALTHS, NOT_IN_YET, PART_KINDS, PART_STATES, Device, Part, PartMove
 from refurblog.money import money_text
 from refurblog.once import form_key, new_key
-from refurblog.part_form import WHERE, can_have_price, new_part, part_fields, read_lost, read_order, read_part
+from refurblog.part_form import (
+    WHERE,
+    can_have_price,
+    new_part,
+    part_fields,
+    price_fields,
+    read_lost,
+    read_part,
+    read_price,
+    read_take_out,
+    take_out_fields,
+)
 from refurblog.part_store import (
     PartChanged,
     add_part,
     cancel_order,
+    change_move,
     change_part,
     delete_part,
     order_part,
     part_arrived,
     part_state,
+    put_in,
+    take_out,
 )
-from refurblog.sums import part_list, part_values, stock_of, without_part
+from refurblog.sums import below_zero, part_list, part_values, stock_of, without_part
 
 parts = Blueprint("parts", __name__, url_prefix="/parts")
 
+moves = Blueprint("moves", __name__, url_prefix="/moves")
+
 # The biggest id SQLite knows. A longer one is simply an unknown address.
 PART = "/<int(max=9223372036854775807):part_id>"
+MOVE = "/<int(max=9223372036854775807):move_id>"
+
+FORMS = (
+    "parts.add", "parts.edit", "parts.order", "parts.cancel", "parts.put_into", "parts.take_out_of",
+    "moves.change_price",
+)
+NO_PLACE = "It cannot go into this device now. Pick another one."
 
 
 def init_parts(app: Flask) -> None:
     """Give the app the pages of its parts, and the lists and texts they show."""
     app.register_blueprint(parts)
+    app.register_blueprint(moves)
+    app.add_template_filter(below_zero)
+    app.add_template_filter(kind_text)
     app.add_template_filter(part_name)
     app.add_template_filter(part_state)
     app.add_template_filter(site_name)
     app.jinja_env.globals.update(
         HEALTHS=HEALTHS, NOT_IN_YET=NOT_IN_YET, PART_KINDS=PART_KINDS, PART_STATES=PART_STATES, WHERE=WHERE
     )
+    app.jinja_env.tests["weak"] = needs_warning
+
+
+def needs_warning(part: Part) -> bool:
+    """If a weak or dead part is in a device, and the buyer does not know about it."""
+    return part.state == "installed" and part.health != "good" and not part.buyer_told
 
 
 @parts.get("")
 def show_all():
-    """What is to order for all devices, what is on its way, and what is in stock."""
+    """What is to order for all devices, what is on its way, what is in stock, and what is weak or dead."""
     everything, home = every_part(get_db()), home_currency()
     return render_template(
         "parts.html",
@@ -51,6 +85,7 @@ def show_all():
         to_order=part_list(everything, ("to_order",), home),
         coming=part_list(everything, ("ordered", "arrived"), home),
         stock=part_list(everything, ("in_stock",), home),
+        weak=[part for part in everything if needs_warning(part)],
         # One read for all names, and not one for every part.
         devices={device.id: device for device in get_db().scalars(select(Device))} if everything else {},
     )
@@ -69,6 +104,8 @@ def add():
         except PartDoesNotFit:
             part_id = None
         if part_id is not None:
+            if request.form.get("from_device") and values["device_id"] is not None:
+                return redirect(url_for("devices.show", device_id=values["device_id"]))
             return _next_page(part_id, values["state"])
         errors = {"device": _why_not(values["device_id"])}
     return _form_page(None, _typed(), errors), 422
@@ -76,7 +113,7 @@ def add():
 
 @parts.get(PART)
 def show(part_id: int):
-    """Everything about one part, with the buttons for its next step."""
+    """Everything about one part, with the buttons for its next step. `moved` says that it just went in or out."""
     return _part_page(_part_or_404(part_id))
 
 
@@ -100,7 +137,7 @@ def order(part_id: int):
         if part.state != "to_order":
             return _show(part_id)
         return _order_page(part, part_fields(part, home_currency()), {})
-    price, errors = read_order(request.form, home_currency())
+    price, errors = read_price(request.form, home_currency())
     if not errors and _done(order_part, part_id, price, today()):
         return _next_page(part_id, "ordered")
     return _not_saved(_order_page, part_id, errors)
@@ -126,6 +163,77 @@ def cancel(part_id: int):
     return _not_saved(_cancel_page, part_id, errors)
 
 
+@parts.route(PART + "/put-in", methods=["GET", "POST"])
+def put_into(part_id: int):
+    """Put a part into a device, and ask if a weak or dead one of the same kind is thrown away then."""
+    part = _part_or_404(part_id)
+    if request.method != "POST":
+        if part.state not in ("arrived", "in_stock"):
+            return _show(part_id)
+        return _put_in_page(part, {"device": request.args.get("device", str(part.device_id or ""))}, {})
+    device = get_db().get(Device, read_id(request.form.get("device", "")) or 0)
+    errors = {}
+    if device is None:
+        errors["device"] = NO_PLACE if request.form.get("device") else "Pick a device."
+    elif request.form.get("asked") != str(device.id) and _old_ones(part, device):
+        # Another device was picked, so the page could not ask about its old one yet.
+        errors["old"] = f"{device.name} has an old {kind_text(part.kind)}. Pick if you throw it away."
+    else:
+        # Ticks from the question about another device say nothing about this one.
+        ticked = request.form.getlist("old") if request.form.get("asked") == str(device.id) else []
+        device_id, old = device.id, tuple(read_id(text) or 0 for text in ticked)
+        if _done(put_in, part_id, device_id, today(), replaces=old):
+            return _moved(part_id, "in")
+        if str(device_id) not in _devices(here=True):
+            errors["device"] = NO_PLACE
+    return _not_saved(_put_in_page, part_id, errors)
+
+
+@parts.route(PART + "/take-out", methods=["GET", "POST"])
+def take_out_of(part_id: int):
+    """Take a part out of its device and ask what it is worth. It goes to stock, or straight into another one."""
+    part = _part_or_404(part_id)
+    if request.method != "POST":
+        if part.state != "installed":
+            return _show(part_id)
+        return _take_out_page(part, take_out_fields(part, home_currency()), {})
+    # After a double tap it is in another device already, and that one can have come later.
+    source = part.device if _is_as_seen(part) else None
+    price, day, errors = read_take_out(request.form, home_currency(), source)
+    typed = request.form.get("device", "")
+    to_device = read_id(typed)
+    if not errors and bool(typed) == (to_device is not None):
+        if _done(take_out, part_id, price, day, to_device=to_device):
+            return _moved(part_id, "out")
+    if typed and typed not in _devices(here=True, leave_out=_part_or_404(part_id).device_id):
+        errors["device"] = NO_PLACE
+    return _not_saved(_take_out_page, part_id, errors)
+
+
+@moves.route(MOVE + "/edit", methods=["GET", "POST"])
+def change_price(move_id: int):
+    """Change what a part was worth when it was taken out."""
+    part_id = (get_db().get(PartMove, move_id) or abort(404)).part_id
+    page = partial(_move_page, move_id)
+    if request.method != "POST":
+        part = _part_or_404(part_id)
+        return page(part, price_fields(_move_of(part, move_id), home_currency()), {})
+    price, errors = read_price(request.form, home_currency())
+    if not errors and _done(change_move, move_id, price):
+        return _show(part_id)
+    return _not_saved(page, part_id, errors)
+
+
+@parts.post(PART + "/told")
+def told(part_id: int):
+    """The button in a warning. The buyer knows that this part is weak or dead."""
+    part = _part_or_404(part_id)
+    device_id = part.device_id
+    if part.state == "installed" and _done(change_part, part_id, {"buyer_told": True}):
+        return redirect(url_for("devices.show", device_id=device_id))
+    return _part_page(_part_or_404(part_id), changed=True), 409
+
+
 @parts.route(PART + "/delete", methods=["GET", "POST"])
 def delete(part_id: int):
     """Ask first and say which costs change, then delete the part for good."""
@@ -141,12 +249,13 @@ def delete(part_id: int):
 
 
 @parts.after_request
+@moves.after_request
 def forget_forms(response: Response) -> Response:
     """The Back button then opens a fresh form.
 
     An identical part can be added next, and the others do not bring back old values.
     """
-    if request.endpoint in ("parts.add", "parts.edit", "parts.order", "parts.cancel"):
+    if request.endpoint in FORMS:
         response.headers["Cache-Control"] = "no-store"
     return response
 
@@ -164,10 +273,28 @@ def _next_page(part_id: int, state: str) -> Response:
     return _show(part_id) if state in ("installed", "thrown_away") else redirect(url_for("parts.show_all"))
 
 
-def _done(change: Callable[..., bool], part_id: int, *values) -> bool:
+def _moved(part_id: int, way: str) -> Response:
+    """The page of a part that just went "in" or "out", which reminds you of the specs if they changed."""
+    return redirect(url_for("parts.show", part_id=part_id, moved=way))
+
+
+def _other_specs(part: Part, way: str | None) -> list[Device]:
+    """The devices whose specs are probably not right any more, because this part just went in or out."""
+    if part.kind not in ("drive", "ram") or part.state not in ("installed", "in_stock"):
+        return []
+    left = [part.moves[-1].device] if way == "out" and part.moves else []
+    return [device for device in (*left, part.device if left or way == "in" else None) if device]
+
+
+def _is_as_seen(part: Part) -> bool:
+    """If the part is still what the page showed."""
+    return request.form.get("seen") == part_state(part)
+
+
+def _done(change: Callable[..., bool], row_id: int, *values, **more) -> bool:
     """Save this change. False if the part is gone, or not what the page showed any more."""
     try:
-        return change(get_db(), part_id, *values, request.form.get("seen", ""))
+        return change(get_db(), row_id, *values, request.form.get("seen", ""), **more)
     except (PartChanged, PartDoesNotFit):
         return False
 
@@ -175,7 +302,7 @@ def _done(change: Callable[..., bool], part_id: int, *values) -> bool:
 def _not_saved(page: Callable[..., str], part_id: int, errors: dict) -> tuple[str, int]:
     """The form again. If the part was changed since it was opened, that matters more than any mistake."""
     part = _part_or_404(part_id)
-    if errors and request.form.get("seen") == part_state(part):
+    if errors and _is_as_seen(part):
         return page(part, _typed(), errors), 422
     return page(part, _typed(), {}, changed=True), 409
 
@@ -220,7 +347,7 @@ def _loss(part: Part, home: str) -> int:
 
 def _typed() -> dict[str, str]:
     """What was typed in each field, to show it again after a mistake."""
-    return {name: request.form.get(name, "") for name in (*new_part(home_currency()), "lost")}
+    return {name: request.form.get(name, "") for name in (*new_part(home_currency()), "lost", "taken_on")}
 
 
 def _seen(part: Part) -> str:
@@ -238,13 +365,22 @@ def _part_page(part: Part, changed: bool = False) -> str:
         loss=_loss(part, home),
         seen=part_state(part),
         changed=changed,
+        other_specs=_other_specs(part, request.args.get("moved")),
     )
 
 
 def _form_page(part: Part | None, typed: dict, errors: dict, changed: bool = False) -> str:
     if part is None:
         # The hidden value is new every time, also after a mistake, because nothing was saved yet.
-        return render_template("part_form.html", typed=typed, errors=errors, once=new_key(), devices=_devices())
+        return render_template(
+            "part_form.html",
+            typed=typed,
+            errors=errors,
+            once=new_key(),
+            devices=_devices(),
+            # Then the way leads back to the page of that device.
+            from_device=request.form.get("from_device") if request.method == "POST" else request.args.get("device"),
+        )
     return render_template(
         "part_form.html",
         part=part,
@@ -258,13 +394,84 @@ def _form_page(part: Part | None, typed: dict, errors: dict, changed: bool = Fal
     )
 
 
-def _devices() -> dict[str, str]:
-    """The devices a new part can be in or meant for, newest first. Two can have the same name."""
+def _devices(here: bool = False, leave_out: int | None = None) -> dict[str, str]:
+    """The devices a new part can be in or meant for, newest first. Two can have the same name.
+
+    With `here`, only the ones that a part can be put into now, and not the one to leave out.
+    """
     unsold = select(Device).where(Device.sold_on.is_(None)).order_by(Device.id.desc())
+    if here:
+        unsold = unsold.where(Device.number.is_not(None), Device.status != "for_parts")
+        unsold = unsold.where(Device.id != (leave_out or 0))
     return {
         str(device.id): f"{device.name} ({device.number})" if device.number else device.name
         for device in get_db().scalars(unsold)
     }
+
+
+def _old_ones(part: Part, device: Device) -> list[Part]:
+    """The weak and dead parts in this device that the new one probably replaces."""
+    return [
+        old for old in device.parts
+        if old.state == "installed" and old.kind == part.kind and old.health != "good" and old is not part
+    ]
+
+
+def _put_in_page(part: Part, typed: dict, errors: dict, changed: bool = False) -> str:
+    if part.state not in ("arrived", "in_stock"):
+        return _part_page(part, changed=True)
+    devices = _devices(here=True)
+    picked = typed["device"] if typed["device"] in devices else ""
+    old = _old_ones(part, get_db().get(Device, int(picked))) if picked else []
+    # Without another answer, the old ones are thrown away.
+    answered = request.method == "POST" and request.form.get("asked") == picked
+    return render_template(
+        "part_put_in.html",
+        part=part,
+        devices=devices,
+        picked=picked,
+        old=old,
+        ticked=request.form.getlist("old") if answered else [str(one.id) for one in old],
+        seen=_seen(part),
+        changed=changed,
+        typed=typed,
+        errors=errors,
+    )
+
+
+def _take_out_page(part: Part, typed: dict, errors: dict, changed: bool = False) -> str:
+    if part.state != "installed":
+        return _part_page(part, changed=True)
+    return render_template(
+        "part_take_out.html",
+        part=part,
+        devices=_devices(here=True, leave_out=part.device_id),
+        seen=_seen(part),
+        changed=changed,
+        typed=typed,
+        errors=errors,
+    )
+
+
+def _move_of(part: Part, move_id: int) -> PartMove:
+    return next(move for move in part.moves if move.id == move_id)
+
+
+def _move_page(move_id: int, part: Part, typed: dict, errors: dict, changed: bool = False) -> str:
+    move = _move_of(part, move_id)
+    stops = [*(move.device for move in part.moves), part.device]
+    # It came off one device and went to the next stop, so it counts for both.
+    devices = dict.fromkeys((move.device, stops[part.moves.index(move) + 1]))
+    return render_template(
+        "part_move.html",
+        part=part,
+        move=move,
+        sold=[device for device in devices if device and device.sold_on],
+        seen=_seen(part),
+        changed=changed,
+        typed=typed,
+        errors=errors,
+    )
 
 
 def _order_page(part: Part, typed: dict, errors: dict, changed: bool = False) -> str:

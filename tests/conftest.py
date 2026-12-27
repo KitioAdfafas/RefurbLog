@@ -106,7 +106,7 @@ class FormReader(HTMLParser):
             self.inside = attrs["action"] == self.address
         if not self.inside:
             return
-        if tag == "input" and (attrs["type"] != "radio" or "checked" in attrs):
+        if tag == "input" and (attrs["type"] not in ("radio", "checkbox") or "checked" in attrs):
             self.fields.add(attrs["name"], attrs["value"])
         elif tag == "select":
             self.select, self.picked = attrs["name"], None

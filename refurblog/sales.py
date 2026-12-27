@@ -160,7 +160,7 @@ def _sale_page(device: Device, typed: dict, errors: dict, changed: bool = False)
         "sale_form.html",
         device=device,
         can_be_sold=_can_be_sold(device),
-        cost=device_sums([device], home_currency())[device.id].cost,
+        sums=device_sums([device], home_currency())[device.id],
         # The sale when this page was opened, to notice changes in another tab.
         seen=request.form.get("seen", "") if request.method == "POST" else sale_state(device),
         changed=changed,

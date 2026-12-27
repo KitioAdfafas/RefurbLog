@@ -15,6 +15,9 @@
   <input type="hidden" name="seen" value="{{ seen }}">
   {% else %}
   <input type="hidden" name="once" value="{{ once }}">
+  {% if from_device %}
+  <input type="hidden" name="from_device" value="{{ from_device }}">
+  {% endif %}
   {% endif %}
   {{ text_field("name", "Name") }}
   {{ pick_field("kind", "Kind", PART_KINDS) }}

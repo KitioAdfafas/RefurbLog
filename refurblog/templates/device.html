@@ -8,6 +8,7 @@
 {% if errors %}
 <p class="notice">Not saved yet. Check the messages below.</p>
 {% endif %}
+{% include "_warnings.html" %}
 <section class="card device">
   <div>
     {% if device.number %}
@@ -48,6 +49,7 @@
   </form>
   {% endif %}
   {% include "_money_part.html" %}
+  {% include "_part_list.html" %}
   {% include "_device_drawing.html" %}
   <dl>
     {{ detail("Type", TYPES[device.type]) }}

@@ -44,7 +44,10 @@
   </div>
   {# Above the months on a phone, where the list of devices is left out. The home page has them all. #}
   <section class="card tied-up">
-    <p class="total"><span>Tied up</span><strong>{{ numbers.tied_up | money_text(currency) }}</strong></p>
+    <p class="total"><span>Tied up</span><strong>{{ numbers.tied_up_shown | money_text(currency) }}</strong></p>
+    {% if numbers.tied_up | below_zero %}
+    <p class="hint">Your parts brought in {{ numbers.tied_up | below_zero | money_text(currency) }} more than your devices cost.</p>
+    {% endif %}
     <p class="hint">{{ numbers.unsold or "No" }} unsold device{{ "s" if numbers.unsold != 1 }}
       {%- if numbers.without_price %}, {{ numbers.without_price }} without a price{% endif %}</p>
     {% if unsold %}
@@ -57,7 +60,7 @@
           {% if not own.has_price %}
           <span class="note">No price</span>
           {% endif %}
-          <strong>{{ own.cost | money_text if own.lines }}</strong>
+          <strong>{{ own.break_even | money_text if own.lines }}</strong>
         </a>
       </li>
       {% endfor %}

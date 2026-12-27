@@ -15,8 +15,11 @@
   {% if sums.lines %}
   <p class="{{ 'amount-line' if device.sold_on else 'total' }}">
     <span>{{ "Break-even price" if sums.has_price else "Costs so far" }}</span>
-    <strong>{{ sums.cost | money_text(home) }}</strong>
+    <strong>{{ sums.break_even | money_text(home) }}</strong>
   </p>
+  {% if sums.cost | below_zero %}
+  <p class="hint">Its parts were worth {{ sums.cost | below_zero | money_text(home) }} more than {{ "it cost" if sums.has_price else "you spent on it so far" }}.</p>
+  {% endif %}
   {% endif %}
   {% if not sums.has_price %}
   <p class="hint">No price noted yet.
@@ -40,6 +43,18 @@
       <span>Expected profit</span>
       <strong>{{ sums.expected_profit | signed_text(home) }}</strong>
     </p>
+    {% set to_order = device.parts | selectattr("state", "equalto", "to_order") | list %}
+    {% set unknown = to_order | selectattr("price_cents", "none") | map(attribute="name") | list %}
+    {% if sums.planned %}
+    {% set known = to_order | length - unknown | length %}
+    <p class="amount-line">
+      <span>With {{ known }} part{{ "s" if known != 1 }} to order</span>
+      <strong>{{ sums.expected_with_parts | signed_text(home) }}</strong>
+    </p>
+    {% endif %}
+    {% if unknown %}
+    <p class="hint">{{ unknown | join(", ") }} {{ "has no price yet, so it is" if unknown | length == 1 else "have no price yet, so they are" }} not in this.</p>
+    {% endif %}
     {% endif %}
   </div>
   {% endif %}

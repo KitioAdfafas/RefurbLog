@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% from "_field_macros.html" import described, below with context %}
+{% block title %}Put {{ part.name }} into a device{% endblock %}
+{% block content %}
+<h1>Put {{ part.name }} into</h1>
+{% if changed %}
+<p class="notice">This part was changed in the meantime. <a href="{{ request.path }}">Open it again.</a></p>
+{% elif errors %}
+<p class="notice">Not saved yet. Check the messages below.</p>
+{% endif %}
+{% set meant_for = part.device %}
+{% if meant_for and not meant_for.number %}
+<p>{{ meant_for.name }} is not here yet. <a href="{{ url_for('devices.show', device_id=meant_for.id) }}">Change its status first.</a></p>
+{% endif %}
+{% if devices %}
+<form class="card form" method="post" action="{{ request.path }}" autocomplete="off" novalidate>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="seen" value="{{ seen }}">
+  <div class="field">
+    <label for="device">Device</label>
+    {# Another device can have an old part of its own, so only that question is loaded again. #}
+    <select id="device" name="device" hx-get="{{ request.path }}" hx-target="#old" hx-select="#old" hx-swap="outerHTML"
+      {{- described("device", "") }}>
+      <option value="">Pick a device</option>
+      {% for id, name in devices.items() %}
+      <option value="{{ id }}"{{ " selected" if id == picked }}>{{ name }}</option>
+      {% endfor %}
+    </select>
+    {{ below("device", "") }}
+  </div>
+  <div id="old">
+    {% if old %}
+    <fieldset class="field"{{ described("old", "") }}>
+      <legend class="unseen">Old parts</legend>
+      <input type="hidden" name="asked" value="{{ picked }}">
+      {% for one in old %}
+      <label class="tick"><input type="checkbox" name="old" value="{{ one.id }}"{{ " checked" if one.id | string in ticked }}>
+        <span>Throw away the old {{ part.kind | kind_text }}: {{ one | part_name }}</span></label>
+      {% endfor %}
+      {{ below("old", "") }}
+    </fieldset>
+    {% endif %}
+  </div>
+  <button class="button">Put in</button>
+</form>
+{% else %}
+<section class="card form">
+  <p>There is no device it can go into. It has to be here, and not sold.</p>
+  <a class="button" href="{{ url_for('parts.show', part_id=part.id) }}">Back to the part</a>
+</section>
+{% endif %}
+{% endblock %}

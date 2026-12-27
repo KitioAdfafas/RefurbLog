@@ -7,7 +7,7 @@ from datetime import date
 
 from refurblog.device_text import device_name
 from refurblog.models import STATUSES, TYPES, Device, Lot
-from refurblog.sums import is_unsold, known_total
+from refurblog.sums import is_unsold, lot_sums
 
 GROUPS = {"": "None", "lot": "Lot", "status": "Status", "type": "Type"}
 SORTS = {"": "Newest", "price": "Price", "days": "Days unsold"}
@@ -62,7 +62,9 @@ def days_unsold(device: Device, today: date) -> int | None:
     return None if day is None or not is_unsold(device) else days_ago(day, today)
 
 
-def arrange(devices: list[Device], costs: Mapping[int, int | None], view: View, today: date) -> list[Group]:
+def arrange(
+    devices: list[Device], costs: Mapping[int, int | None], view: View, today: date, home: str
+) -> list[Group]:
     """The groups of the list. `devices` are all of them, newest first. The sold ones come after the others."""
     searched = _plain(view.q).split()
     found = [device for device in devices if _has_all(_text_of(device), searched)] if searched else devices
@@ -76,7 +78,7 @@ def arrange(devices: list[Device], costs: Mapping[int, int | None], view: View, 
     if not view.group:
         return [Group("", None, None, found)] if found else []
     if view.group == "lot":
-        return _lots(found, devices, costs)
+        return _lots(found, home)
     names = STATUSES if view.group == "status" else TYPES
     groups = [
         Group(name, None, None, [device for device in found if getattr(device, view.group) == code])
@@ -85,16 +87,20 @@ def arrange(devices: list[Device], costs: Mapping[int, int | None], view: View, 
     return [group for group in groups if group.devices]
 
 
-def _lots(found: list[Device], devices: list[Device], costs: Mapping[int, int | None]) -> list[Group]:
+def _lots(found: list[Device], home: str) -> list[Group]:
     """One group per lot, in the order of their first device. Devices without a lot come last."""
-    inside, paid = {}, {}
+    inside = {}
     for device in found:
         inside.setdefault(device.lot, []).append(device)
-    for device in devices:  # Also those that the search left out.
-        paid.setdefault(device.lot, []).append(costs[device.id])
     single = inside.pop(None, [])
-    groups = [Group(lot.name, lot, known_total(paid[lot]), rows) for lot, rows in inside.items()]
+    groups = [Group(lot.name, lot, _paid(lot, home), rows) for lot, rows in inside.items()]
     return groups + ([Group("No lot", None, None, single)] if single else [])
+
+
+def _paid(lot: Lot, home: str) -> int | None:
+    """Everything paid for a lot, also for the devices that the search left out. None if nothing is noted."""
+    sums = lot_sums(lot, home)
+    return None if sums.price is None and not sums.paid else sums.paid
 
 
 def _biggest_first(devices: list[Device], numbers: Mapping[int, int | None]) -> list[Device]:
