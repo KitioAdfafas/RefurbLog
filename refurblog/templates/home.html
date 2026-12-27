@@ -73,11 +73,13 @@
             <span class="specs">{{ device | specs_line }}</span>
             <i class="square status-{{ device.status }}"></i>
             <span class="state">{{ STATUSES[device.status] }}</span>
-            <span class="amount">{{ prices[device.id] | money_text if prices[device.id] is not none }}</span>
+            <span class="amount">{{ costs[device.id] | money_text if costs[device.id] is not none }}</span>
             <span class="small-number">{{ device.number or "" }}</span>
           </a>
           {% if open %}
+          {% with sums = sums[device.id] %}
           {% include "_device_panel.html" %}
+          {% endwith %}
           {% endif %}
         </li>
         {% endfor %}

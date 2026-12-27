@@ -2,15 +2,12 @@
 
 from flask import Blueprint, Flask, Response, render_template, request
 from flask_wtf.csrf import CSRFError
-from sqlalchemy import select
-from sqlalchemy.orm import selectinload
 from werkzeug.exceptions import HTTPException, InternalServerError, NotFound
 
 from refurblog.database import get_db, home_currency
 from refurblog.device_list import GROUPS, SORTS, arrange, bought_on, days_ago, read_view
-from refurblog.device_store import today
-from refurblog.models import Device
-from refurblog.sums import home_prices
+from refurblog.device_store import every_device, today
+from refurblog.sums import device_sums
 
 pages = Blueprint("pages", __name__)
 
@@ -26,12 +23,13 @@ OTHER_PROBLEM = ("That did not work.", "Go back and try again.")
 @pages.get("/")
 def home():
     """The device list as it was searched, grouped and sorted, with one device open."""
-    everything = select(Device).options(selectinload(Device.lot)).order_by(Device.id.desc())
-    devices = get_db().scalars(everything).all()
+    devices = every_device(get_db())
     view = read_view(request.args)
     currency = home_currency()  # Every call is one more read.
-    prices = home_prices(devices, currency)
-    groups = arrange(devices, prices, view, today())
+    sums = device_sums(devices, currency)
+    # Nothing noted is not the same as a cost of 0.
+    costs = {device_id: own.cost if own.lines else None for device_id, own in sums.items()}
+    groups = arrange(devices, costs, view, today())
     # Compared as text, so any nonsense in the address is simply not found.
     asked = next((device for device in devices if str(device.id) == request.args.get("device")), None)
     return render_template(
@@ -39,7 +37,8 @@ def home():
         has_devices=bool(devices),
         view=view,
         currency=currency,
-        prices=prices,
+        costs=costs,
+        sums=sums,
         groups=groups,
         asked=asked,
         # The search can leave out the device that was open.

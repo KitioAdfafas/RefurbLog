@@ -1,4 +1,4 @@
-{# The picked device, below its row or beside the list. Uses device, currency and today. #}
+{# The picked device, below its row or beside the list. Uses device, sums, currency and today. #}
 <section class="panel" aria-label="Selected device">
   {% include "_device_drawing.html" %}
   <div class="panel-text">
@@ -8,16 +8,29 @@
       <p class="hint">{{ device.number or "Gets its number when it arrives." }}</p>
     </div>
     <p>{{ device | specs_line }}</p>
-    {% set price, day = device | price_text(currency), device | bought_on %}
-    {% if price %}
-    <p class="panel-price">{{ price }}</p>
-    {% endif %}
+    {% set day = device | bought_on %}
     {% if day %}
     {% set days = day | days_ago(today) %}
     <p class="hint">
       {%- if device.lot %}{{ device.lot.name }}, bought{% else %}Bought{% endif %}
       {{ "today" if not days else "1 day ago" if days == 1 else days ~ " days ago" }}</p>
     {% endif %}
+    <div class="panel-money">
+      <div>
+        {% if device.sold_on %}
+        <p class="total"><span>Profit</span><strong>{{ sums.profit | signed_text(currency) }}</strong></p>
+        <p class="hint">Sold for {{ device.sold_cents | both_text(device.sold_currency, sums.sold_for, currency) }} on {{ device.sold_on | day_text }}</p>
+        {% elif sums.lines %}
+        <p class="total"><span>{{ "Break-even price" if sums.has_price else "Costs so far" }}</span><strong>{{ sums.cost | money_text(currency) }}</strong></p>
+        {% endif %}
+        {% if not sums.has_price %}
+        <p class="hint">No price noted yet.</p>
+        {% endif %}
+      </div>
+      {% if sums.lines %}
+      {% include "_cost_lines.html" %}
+      {% endif %}
+    </div>
     <a class="button" href="{{ url_for('devices.show', device_id=device.id) }}">Open device</a>
   </div>
 </section>

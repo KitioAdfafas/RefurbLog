@@ -1,0 +1,20 @@
+{# Every part of what a device cost, with a bar. Uses sums. With `linked`, a line opens its cost or its lot. #}
+<ul class="costs bars">
+  {% for line in sums.lines %}
+  {% set cost = line.cost %}
+  <li>
+    {% if cost and linked %}
+    <a href="{{ url_for('lots.show', lot_id=cost.lot_id) if cost.lot_id else url_for('costs.edit', cost_id=cost.id) }}">
+    {% else %}
+    <div>
+    {% endif %}
+      <span class="what">{{ line.label }}</span>
+      {% if cost and cost.note %}
+      <span class="note">{{ cost.note }}</span>
+      {% endif %}
+      <svg class="bar" height="14" aria-hidden="true"><rect width="{{ sums.percent(line) }}%" height="14" rx="3"/></svg>
+      <strong>{{ line.cents | money_text }}</strong>
+    {{ "</a>" | safe if cost and linked else "</div>" | safe }}
+  </li>
+  {% endfor %}
+</ul>

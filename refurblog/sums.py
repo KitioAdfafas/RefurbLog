@@ -112,6 +112,12 @@ class Numbers:
     to_order: int
 
 
+def known_total(amounts: Iterable[int | None]) -> int | None:
+    """The sum of the amounts that are noted, or None if none is."""
+    known = [cents for cents in amounts if cents is not None]
+    return sum(known) if known else None
+
+
 def is_unsold(device: Device) -> bool:
     """If you still want to sell it. A sale decides, because a sold device can be in the For parts pile."""
     return device.sold_on is None and device.status not in ("kept", "for_parts")

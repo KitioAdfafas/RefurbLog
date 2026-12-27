@@ -4,10 +4,11 @@ from datetime import timedelta
 from urllib.parse import urlencode
 
 import pytest
-from conftest import add_device, add_lot, change_status, edit, fields_in, first_start, words
+from conftest import add_cost, add_device, add_lot, change_status, edit, fields_in, first_start, sell, words
 from sqlalchemy import event
 from werkzeug.datastructures import MultiDict
 
+from refurblog.cost_store import add_cost as save_cost
 from refurblog.database import get_db
 from refurblog.device_list import View, bought_on, days_ago, days_unsold, read_view
 from refurblog.device_store import today
@@ -64,6 +65,15 @@ def shop(owner):
     )
     add_device(owner, model="ThinkPad", price="110", currency="EUR", bought_on=old, got_on=old, status="listed")
     add_device(owner, model="iPad", type="tablet", got_on=days_back(1))
+    return owner
+
+
+@pytest.fixture
+def example(owner):
+    """The 4 laptops for 120 EUR and 20 EUR shipping. The first one is sold for 120 EUR."""
+    add_lot(owner)
+    add_cost(owner, "/lots/1", price="20")
+    sell(owner)
     return owner
 
 
@@ -157,6 +167,80 @@ def test_list_rounds_like_the_page_of_a_device(client):
     )
     on_pages = [re.search(r"\(([\d.]+) EUR\)", client.get(f"/devices/{place}").text)[1] for place in (3, 2, 1)]
     assert prices(client) == on_pages
+
+
+def test_list_shows_the_cost(example):
+    assert prices(example) == ["35", "35", "35", "35"]
+    assert grouped(example, group="lot")[0][0] == "December laptops 140 EUR"
+    # A cost of its own is on its row and in the total of the lot.
+    add_cost(example, "/devices/4", price="7.50")
+    assert prices(example) == ["42.50", "35", "35", "35"]
+    assert grouped(example, group="lot", q="dell")[0][0] == "December laptops 147.50 EUR"
+
+
+def test_list_without_a_price_shows_what_was_spent(owner):
+    add_device(owner, model="Nothing")
+    add_device(owner, model="Only costs")
+    add_cost(owner, "/devices/2", price="5")
+    assert prices(owner) == ["5", ""]
+
+
+def test_sort_by_cost(owner):
+    for model, price in (("Cheap", "30"), ("Middle", "40"), ("Dear", "50")):
+        add_device(owner, model=model, price=price, currency="EUR")
+    assert names(owner, sort="price") == ["Dear", "Middle", "Cheap"]
+    add_cost(owner, "/devices/1", price="15")
+    assert names(owner, sort="price") == ["Dear", "Cheap", "Middle"]
+
+
+def test_sold_devices_come_last(owner):
+    add_lot(owner, ("Lot sold", "Lot left"))
+    for model, price in (("Old left", "10"), ("Dear sold", "90"), ("New sold", "50")):
+        add_device(owner, model=model, price=price, currency="EUR")
+    for device_id in (1, 4, 5):
+        sell(owner, device_id)
+    assert names(owner) == ["Old left", "Lot left", "New sold", "Dear sold", "Lot sold"]
+    assert names(owner, sort="price") == ["Lot left", "Old left", "Dear sold", "Lot sold", "New sold"]
+    assert names(owner, sort="days") == ["Old left", "Lot left", "New sold", "Dear sold", "Lot sold"]
+    assert names(owner, q="sold") == ["New sold", "Dear sold", "Lot sold"]
+    assert grouped(owner, group="lot") == [
+        ("December laptops 120 EUR", ["Lot left", "Lot sold"]), ("No lot", ["Old left", "New sold", "Dear sold"]),
+    ]
+    assert grouped(owner, group="type") == [("Laptop", names(owner))]
+
+
+def test_kept_device_stays_in_its_place(owner):
+    add_device(owner, model="Old")
+    add_device(owner, model="Kept")
+    change_status(owner, 2, status="kept")
+    assert names(owner) == ["Kept", "Old"]
+
+
+def test_free_lot_was_paid_with_nothing(owner):
+    add_lot(owner, price="0")
+    assert grouped(owner, group="lot")[0][0] == "December laptops 0 EUR"
+
+
+def test_a_sold_lot_comes_after_the_others(owner):
+    add_lot(owner, ("Left",), name="Older")
+    add_lot(owner, ("Gone",), name="Newer")
+    sell(owner, 2)
+    assert [title for title, _ in grouped(owner, group="lot")] == ["Older 120 EUR", "Newer 120 EUR"]
+
+
+def test_sold_device_has_no_days_unsold():
+    day = today() - timedelta(days=5)
+    for status in ("sold", "for_parts"):
+        assert days_unsold(Device(status=status, got_on=day, sold_on=today()), today()) is None
+    assert days_unsold(Device(status="for_parts", got_on=day), today()) is None
+
+
+def test_group_by_status_has_sold_last(owner):
+    for model in ("Gone", "Mine", "Here"):
+        add_device(owner, model=model, price="30", currency="EUR")
+    sell(owner, 1)
+    change_status(owner, 2, status="kept")
+    assert grouped(owner, group="status") == [("Arrived", ["Here"]), ("Kept", ["Mine"]), ("Sold", ["Gone"])]
 
 
 def test_sort_by_days_unsold(owner):
@@ -285,14 +369,58 @@ def test_first_device_of_the_first_group_is_open(shop):
 # The panel
 
 
-def test_panel_shows_price_lot_and_age(client):
+def test_panel_shows_break_even_or_profit(example):
+    shown = panel(example.get("/?device=2"))
+    assert "Break-even price 35 EUR Share of the lot 30 Shipping, share 5" in shown
+    assert "Profit" not in shown and "Sold for" not in shown
+    shown = panel(example.get("/?device=1"))
+    assert "Profit +85 EUR Sold for 120 EUR on 25 December 2026 Share of the lot 30 Shipping, share 5" in shown
+    assert "Break-even" not in shown
+
+
+def test_panel_shows_a_loss(example):
+    sell(example, 2, price="20")
+    assert "Profit -15 EUR Sold for 20 EUR" in panel(example.get("/?device=2"))
+
+
+def test_panel_shows_a_sale_in_another_currency(client):
+    first_start(client, currency="MKD")
+    add_device(client, price="1,000", currency="MKD")
+    sell(client, price="20", currency="EUR", rate="61.5", rate_for="EUR")
+    assert "Profit +230 MKD Sold for 20 EUR (1,230 MKD) on 25 December 2026" in panel(client.get("/"))
+
+
+def test_panel_without_a_price(owner):
+    # What was spent is not the break-even price yet.
+    add_device(owner)
+    shown = panel(owner.get("/"))
+    assert "No price noted yet." in shown and "Costs so far" not in shown and "Break-even" not in shown
+    assert 'class="costs' not in owner.get("/").text
+    add_cost(owner, price="5", note="From Vienna")
+    shown = panel(owner.get("/"))
+    assert "Costs so far 5 EUR No price noted yet. Shipping From Vienna 5" in shown and "Break-even" not in shown
+
+
+def test_panel_of_a_free_device(owner):
+    add_device(owner, price="0", currency="EUR")
+    shown = panel(owner.get("/"))
+    assert "Break-even price 0 EUR Price 0" in shown and "No price" not in shown
+
+
+def test_only_open_device_leads_out_of_the_panel(example):
+    add_cost(example, "/devices/2")
+    part = example.get("/?device=2").text.split('class="panel"')[1].split("</section>")[0]
+    assert re.findall(r'href="([^"]*)"', part) == ["/devices/2"] and part.count("</a>") == 1
+
+
+def test_panel_shows_cost_lot_and_age(client):
     first_start(client, currency="MKD")
     add_lot(
         client, ("Dell", "Acer"), price="60", currency="EUR", rate="61.5", rate_for="EUR",
         bought_on=days_back(6), got_on=days_back(0),
     )
     text = panel(client.get("/?device=1"))
-    assert "30 EUR (1,845 MKD)" in text and "December laptops, bought 6 days ago" in text
+    assert "Break-even price 1,845 MKD" in text and "December laptops, bought 6 days ago" in text
 
 
 @pytest.mark.parametrize(("days", "text"), [(0, "Bought today"), (1, "Bought 1 day ago"), (400, "Bought 400 days ago"), (-1, "Bought today")])
@@ -357,11 +485,14 @@ def test_home_with_200_devices_asks_the_database_only_a_few_times(app, owner):
         for lot in range(20):
             values = {"name": f"Lot {lot}", "bought_on": today(), "total_cents": 10000, "currency": "MKD", "rate": 61_500_000}
             rows = [LotDevice(None, 1000, model=f"Laptop {row}") for row in range(10)]
-            save_lot(get_db(), values, rows, "arrived", today(), f"key-{lot}")
+            lot_id = save_lot(get_db(), values, rows, "arrived", today(), f"key-{lot}")
+            cost = {"kind": "shipping", "amount_cents": 500, "currency": "MKD", "rate": 61_500_000, "spent_on": today()}
+            save_cost(get_db(), cost, f"lot-{lot}", lot_id=lot_id)
+            save_cost(get_db(), cost, f"device-{lot}", device_id=10 * lot + 1)
         engine = get_db().get_bind()
     asked = []
     event.listen(engine, "before_cursor_execute", lambda *args: asked.append(args[2]))
     for view in ({}, {"group": "lot", "sort": "price"}, {"q": "laptop", "group": "lot", "sort": "days"}):
         asked.clear()
         assert len(names(owner, **view)) == 200
-        assert len(asked) <= 5, asked
+        assert len(asked) <= 8, asked

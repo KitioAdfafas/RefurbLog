@@ -1239,10 +1239,28 @@ dd {
   padding: 14px 6px 6px;
 }
 
-.panel-price {
-  color: var(--blue);
-  font-size: 20px;
-  font-weight: 700;
+.panel-money {
+  display: grid;
+  gap: 8px;
+}
+
+/* The amount is beside its label, or below it if it is long. */
+.panel .total {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 12px;
+}
+
+.panel .total strong {
+  font-size: 28px;
+}
+
+/* These lines lead nowhere, so they do not have to be easy to tap. */
+.panel .costs li > * {
+  min-height: 28px;
+  padding: 3px 0;
 }
 
 @media (hover: hover) {
@@ -1314,7 +1332,7 @@ dd {
     align-items: start;
   }
 
-  .group, .devices ul, .devices li {
+  .group, .group > ul, .group > ul > li {
     display: contents;
   }
 
@@ -1325,7 +1343,7 @@ dd {
 
   .row {
     grid-column: 1;
-    grid-template: "name square state amount" "specs square state number" / minmax(0, 1fr) 13px 128px 92px;
+    grid-template: "name square state amount" "specs square state number" / minmax(0, 1fr) 13px 128px minmax(92px, auto);
     align-self: stretch;
     column-gap: 9px;
     padding: 8px 22px;
@@ -1358,7 +1376,22 @@ dd {
   }
 
   .panel-text {
+    grid-template-columns: minmax(0, 1fr) auto;
     padding: 18px 14px 14px;
+  }
+
+  .panel-text > * {
+    grid-column: 1 / -1;
+  }
+
+  /* The button is beside the name, so it stays in sight below a long list of costs. */
+  .panel-text > .panel-title {
+    grid-area: 1 / 1;
+  }
+
+  .panel-text > .button {
+    grid-area: 1 / 2;
+    align-self: start;
   }
 
   .panel-title {
@@ -1369,9 +1402,21 @@ dd {
   .panel-title h2 {
     font-size: 26px;
   }
+}
 
-  .panel .button {
-    justify-self: start;
+@media (min-width: 1200px) {
+  /* The big number is beside the lines. */
+  .panel-money:has(.costs) {
+    grid-template-columns: fit-content(50%) minmax(0, 1fr);
+    gap: 32px;
+  }
+
+  .panel .total {
+    display: grid;
+  }
+
+  .panel .total strong {
+    font-size: 40px;
   }
 }
 

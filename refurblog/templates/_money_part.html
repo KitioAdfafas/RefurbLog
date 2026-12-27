@@ -23,25 +23,9 @@
     <a href="{{ url_for('lots.edit', lot_id=lot.id) if lot else url_for('devices.edit', device_id=device.id) }}">Add the price</a></p>
   {% endif %}
   {% if sums.lines %}
-  <ul class="costs bars">
-    {% for line in sums.lines %}
-    {% set cost = line.cost %}
-    <li>
-      {% if cost %}
-      <a href="{{ url_for('lots.show', lot_id=cost.lot_id) if cost.lot_id else url_for('costs.edit', cost_id=cost.id) }}">
-      {% else %}
-      <div>
-      {% endif %}
-        <span class="what">{{ line.label }}</span>
-        {% if cost and cost.note %}
-        <span class="note">{{ cost.note }}</span>
-        {% endif %}
-        <svg class="bar" height="14" aria-hidden="true"><rect width="{{ sums.percent(line) }}%" height="14" rx="3"/></svg>
-        <strong>{{ line.cents | money_text }}</strong>
-      {{ "</a>" | safe if cost else "</div>" | safe }}
-    </li>
-    {% endfor %}
-  </ul>
+  {% with linked = true %}
+  {% include "_cost_lines.html" %}
+  {% endwith %}
   {% endif %}
   <a class="button quiet" href="{{ url_for('costs.add', device_id=device.id) }}">Add cost</a>
   {% if is_unsold(device) %}
