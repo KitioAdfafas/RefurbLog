@@ -413,7 +413,23 @@ def test_device_without_a_price(db):
     expect(db, device, 12000)
     sums = sums_of(device)
     assert (sums.has_price, sums.cost, sums.expected, sums.expected_profit) == (False, 500, 12000, None)
+    assert sums.price is None
     assert (numbers(db).without_price, numbers(db).tied_up) == (1, 500)
+
+
+def test_parts_of_what_was_paid_for_a_lot(db):
+    lot = example(db)
+    spend(db, 700, device_id=lot.devices[0].id)
+    sums = lot_sums(lot, "EUR")
+    assert (sums.price, sums.own_costs, sums.without_price, sums.paid) == (12000, 700, 0, 14700)
+
+
+def test_lot_with_missing_prices(db):
+    lot = add(db, 3000, None, 0, total_cents=None)
+    sums = lot_sums(lot, "EUR")
+    assert (sums.price, sums.without_price) == (3000, 1)
+    sums = lot_sums(add(db, None, None, total_cents=None), "EUR")
+    assert (sums.price, sums.without_price, sums.paid) == (None, 2, 0)
 
 
 def test_free_device_has_a_price(db):

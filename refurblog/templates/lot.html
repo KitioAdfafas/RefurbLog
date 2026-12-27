@@ -2,40 +2,56 @@
 {% block title %}{{ lot.name }}{% endblock %}
 {% block content %}
 {% set home = home_currency() %}
-{% set price = lot | lot_price %}
-{% set unpriced = lot.devices | selectattr("price_cents", "none") | list | length %}
 <section class="card lot">
   <div>
     <h1>{{ lot.name }}</h1>
     <p>Bought {{ lot.bought_on | day_text }}</p>
-    {% if price is none %}
-    <p class="hint">No price noted</p>
-    {% else %}
-    <p class="lot-price">
-      <strong>{{ price | money_text(lot.currency) }}</strong>
-      {% if lot.currency != home %}
-      <span>{{ to_home(price, lot.currency, lot.rate, home) | money_text(home) }}</span>
-      {% endif %}
-    </p>
-    {% if unpriced %}
-    <p class="hint">{{ unpriced }} device{{ "s" if unpriced > 1 }} without a price</p>
-    {% endif %}
-    {% endif %}
   </div>
+  <section class="payback" aria-label="Payback">
+    {% if sums.price is not none or sums.paid or lot.costs %}
+    <p class="total"><span>Paid</span><strong>{{ sums.paid | money_text(home) }}</strong></p>
+    <p class="total"><span>Got back</span><strong>{{ sums.got_back | money_text(home) }}</strong></p>
+    {% endif %}
+    {% if sums.price is none %}
+    <p class="hint">No price noted</p>
+    {% elif sums.without_price %}
+    {# Not everything that was paid is known, so nobody can say how much is left. #}
+    <p class="hint">{{ sums.without_price }} device{{ "s" if sums.without_price > 1 }} without a price</p>
+    {% elif sums.ahead %}
+    <p class="balance">{{ sums.ahead | abs | money_text }} {{ "ahead" if sums.ahead > 0 else "to go" }}</p>
+    {% else %}
+    <p class="balance">All paid back</p>
+    {% endif %}
+    {% if sums.sold %}
+    <p class="amount-line"><span>Profit so far</span><strong>{{ sums.profit | signed_text(home) }}</strong></p>
+    {% endif %}
+  </section>
   <ul class="in-lot">
     {% for device in lot.devices %}
+    {% set own = devices[device.id] %}
     <li>
       <a href="{{ url_for('devices.show', device_id=device.id) }}">
         <i class="square status-{{ device.status }}"></i>
         <strong>{{ device | device_name }}</strong>
-        <span class="amount">{{ device.price_cents | money_text(lot.currency) if device.price_cents is not none }}</span>
+        <span class="amount">
+          {%- if own.profit is not none %}<span class="unseen">Profit </span><b>{{ own.profit | signed_text }}</b>
+          {%- elif own.lines %}<span class="unseen">Cost </span>{{ own.cost | money_text }}{% endif -%}
+        </span>
         <span class="state">{{ STATUSES[device.status] }}</span>
         <span class="small-number">{{ device.number or "" }}</span>
+        {% if own.sold_for is not none %}
+        <span class="detail">Cost {{ own.cost | money_text }}, sold for {{ own.sold_for | money_text }}</span>
+        {% elif own.lines and not own.has_price %}
+        <span class="detail">No price</span>
+        {% endif %}
       </a>
     </li>
     {% endfor %}
   </ul>
   <div class="lot-costs">
+    {% if sums.price is not none %}
+    <p class="amount-line"><span>Lot price</span><strong>{{ lot | lot_price | both_text(lot.currency, sums.price, home) }}</strong></p>
+    {% endif %}
     {% if lot.costs %}
     <ul class="costs" aria-label="Costs of the lot">
       {% for cost in lot.costs %}
@@ -48,6 +64,9 @@
       </li>
       {% endfor %}
     </ul>
+    {% endif %}
+    {% if sums.price is not none or sums.paid or lot.costs %}
+    <p class="amount-line"><span>Devices' own costs</span><strong>{{ sums.own_costs | money_text(home) }}</strong></p>
     {% endif %}
     <a class="button quiet" href="{{ url_for('costs.add', lot_id=lot.id) }}">Add cost</a>
   </div>

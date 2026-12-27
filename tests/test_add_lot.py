@@ -56,7 +56,7 @@ def test_add_a_lot(app, owner):
     page = owner.get(answer.location)
     text = words(page)
     assert "December laptops" in text and "Bought 25 December 2026" in text and "120 EUR" in text
-    assert re.findall(r"\b30 EUR", text) == ["30 EUR"] * 4
+    assert re.findall(r"Cost 30\b", text) == ["Cost 30"] * 4
     assert re.findall(r"20261225-\d+", text) == ["20261225-01", "20261225-02", "20261225-03", "20261225-04"]
     assert text.index('Dell 14"') < text.index('Aspire 3 17"') < text.index("Latitude E5430") < text.index("Old Acer")
     assert re.findall(r'href="(/devices/\d+)"', page.text) == [f"/devices/{place}" for place in (1, 2, 3, 4)]
@@ -115,7 +115,7 @@ def test_types_of_the_rows(app, owner):
 def test_own_share(app, owner):
     text = words(owner.get(add_lot(owner, shares=["45", "", "", ""]).location))
     assert shares(app) == [4500, 2500, 2500, 2500]
-    assert re.findall(r"\b(?:45|25) EUR", text) == ["45 EUR", "25 EUR", "25 EUR", "25 EUR"]
+    assert re.findall(r"Cost \d+", text) == ["Cost 45", "Cost 25", "Cost 25", "Cost 25"]
 
 
 def test_shares_that_do_not_add_up(app, owner):
@@ -131,7 +131,7 @@ def test_too_much_is_typed(app, owner):
 
 def test_price_per_device(app, owner):
     text = words(owner.get(add_lot(owner, ("Dell", "Acer"), ["30", "40"], **EACH).location))
-    assert "70 EUR" in text and "30 EUR" in text and "40 EUR" in text and "without a price" not in text
+    assert "70 EUR" in text and "Cost 30" in text and "Cost 40" in text and "without a price" not in text
     assert saved_lot(app)["total_cents"] is None
 
 

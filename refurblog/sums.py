@@ -35,6 +35,11 @@ class DeviceSums:
         return sum(line.cents for line in self.lines)
 
     @property
+    def price(self) -> int | None:
+        """What was paid for it, or its share of the lot."""
+        return self.lines[0].cents if self.has_price else None
+
+    @property
     def own_costs(self) -> int:
         """What was spent on this device alone, without its price and its shares."""
         return sum(line.cents for line in self.lines if line.cost and line.cost.device_id is not None)
@@ -54,8 +59,14 @@ class DeviceSums:
 
 @dataclass(frozen=True)
 class LotSums:
-    """How much of the money for a lot is back. `profit` only counts the devices that are sold."""
+    """How much of the money for a lot is back. `profit` only counts the devices that are sold.
 
+    `paid` is the price, the costs of the lot and the devices' own costs. The price is empty if none is noted.
+    """
+
+    price: int | None
+    own_costs: int
+    without_price: int  # devices, whose price is missing in `paid`
     paid: int
     got_back: int
     profit: int
@@ -155,8 +166,12 @@ def _sums(device: Device, price: int | None, shares: list[Line], home: str) -> D
 def lot_sums(lot: Lot, home: str) -> LotSums:
     """The payback of a lot. A device you keep counts too, because it was paid for."""
     sums = device_sums(lot.devices, home).values()
+    prices = [device.price for device in sums if device.has_price]
     sold = [device for device in sums if device.sold_for is not None]
     return LotSums(
+        price=sum(prices) if prices else None,
+        own_costs=sum(device.own_costs for device in sums),
+        without_price=len(sums) - len(prices),
         paid=sum(device.cost for device in sums),
         got_back=sum(device.sold_for for device in sold),
         profit=sum(device.profit for device in sold),

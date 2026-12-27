@@ -1,10 +1,14 @@
 """The pages to add, show, change and delete a lot, and the rate field that the page of a device uses too."""
 
+from dataclasses import replace
+
 from flask import Blueprint, Flask, Response, abort, redirect, render_template, request, url_for
 from markupsafe import Markup
 from sqlalchemy import and_, or_, select
+from sqlalchemy.orm import selectinload
 
 from refurblog.database import get_db, home_currency
+from refurblog.device_store import SaleDoesNotFit
 from refurblog.lot_form import (
     FILL_IN,
     MODES,
@@ -21,13 +25,15 @@ from refurblog.lot_form import (
     read_was_in,
     row_for,
     rows_of,
+    still_sold,
     unfinished,
 )
 from refurblog.lot_store import LotChanged, add_lot, change_lot, delete_lot, lot_state
 from refurblog.models import CURRENCIES, Device, Lot
-from refurblog.money import money_text, rate_pair, rate_text, to_home
+from refurblog.money import money_text, rate_pair, rate_text
 from refurblog.once import form_key, new_key
 from refurblog.rates import last_rate
+from refurblog.sums import device_sums, lot_sums
 
 lots = Blueprint("lots", __name__, url_prefix="/lots")
 
@@ -44,7 +50,6 @@ def init_lots(app: Flask) -> None:
         MODES=MODES,
         home_currency=home_currency,
         rate_pair=rate_pair,
-        to_home=to_home,
     )
 
 
@@ -58,8 +63,10 @@ def add():
 
 @lots.get(LOT)
 def show(lot_id: int):
-    """A lot with all its devices."""
-    return render_template("lot.html", lot=_lot_or_404(lot_id))
+    """A lot with all its devices, and how much of its money is back."""
+    lot = _lot_or_404(lot_id, selectinload(Lot.devices).selectinload(Device.costs))
+    home = home_currency()
+    return render_template("lot.html", lot=lot, sums=lot_sums(lot, home), devices=device_sums(lot.devices, home))
 
 
 @lots.route(LOT + "/edit", methods=["GET", "POST"])
@@ -103,8 +110,8 @@ def forget_forms(response: Response) -> Response:
     return response
 
 
-def _lot_or_404(lot_id: int) -> Lot:
-    return get_db().get(Lot, lot_id) or abort(404)
+def _lot_or_404(lot_id: int, *options) -> Lot:
+    return get_db().get(Lot, lot_id, options=options) or abort(404)
 
 
 def _use_form(lot: Lot | None):
@@ -116,6 +123,8 @@ def _use_form(lot: Lot | None):
         once = request.form.get("once") or new_key()
         return _form_page(lot, _typed(), rows, {f"row_model-{place}": FILL_IN}, once, focus=place)
     if do != "save":
+        if lot and (sold := _sold_row(lot, rows, do)):
+            return _form_page(lot, _typed(), rows, sold, request.form.get("once") or new_key())
         changed = change_rows(rows, do, picked and row_for(picked))
         full = do in ("row", "bring") and len(rows) >= MOST_ROWS and changed == rows
         errors = {"devices": TOO_MANY} if full else {}
@@ -123,6 +132,7 @@ def _use_form(lot: Lot | None):
         once = request.form.get("once") or new_key()
         return _form_page(lot, _typed(), changed, errors, once, focus=len(changed) - 1 if do == "row" else None)
     values, devices, errors = read_lot(request.form, home_currency(), _known(rows))
+    rows, errors = _with_sold(lot, rows, errors)
     if picked and picked.id not in [row.device_id for row in rows]:
         errors["bring"] = "Press Put in to add this device, or choose Pick one."
     if errors:
@@ -138,7 +148,39 @@ def _use_form(lot: Lot | None):
                 abort(404)
     except LotChanged:
         return _form_page(lot, _typed(), rows, _what_changed(rows, lot), new_key()), 409
+    except SaleDoesNotFit:
+        # A device was sold in this very moment, so now there is a message.
+        _, _, errors = read_lot(request.form, home_currency(), _known(rows))
+        return _form_page(lot, _typed(), *_with_sold(lot, rows, errors), new_key()), 422
     return redirect(url_for("lots.show", lot_id=lot_id))
+
+
+def _sold_row(lot: Lot, rows: list[Row], do: str) -> dict[str, str]:
+    """A message if this button would take a sold device out of its lot."""
+    left = change_rows(rows, do, None)
+    sold = {device.id: still_sold(device) for device in lot.devices if device.sold_on}
+    return {
+        f"row_model-{place}": sold[row.device_id]
+        for place, row in enumerate(rows)
+        if row.device_id in sold and row not in left
+    }
+
+
+def _with_sold(lot: Lot | None, rows: list[Row], errors: dict) -> tuple[list[Row], dict]:
+    """Put back the sold devices that were taken out before their sale, each with a message."""
+    # If the lot is not the one that the page showed, saving says so.
+    if lot is None or request.form.get("seen") != lot_state(lot):
+        return rows, errors
+    listed = [row.device_id for row in rows]
+    sold = [device for device in lot.devices if device.sold_on and device.id not in listed]
+    if not sold:
+        return rows, errors
+    # Without these devices, the messages about the whole list are wrong.
+    errors = {name: text for name, text in errors.items() if name not in ("devices", "shares")}
+    errors |= {f"row_model-{place}": still_sold(device) for place, device in enumerate(sold, len(rows))}
+    # With an empty share it could end up with nothing, if the others use up the total.
+    back = [replace(row_for(device), share=money_text(device.price_cents)) for device in sold]
+    return [*rows, *back], errors
 
 
 def _typed() -> dict[str, str]:

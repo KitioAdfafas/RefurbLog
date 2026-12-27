@@ -139,6 +139,11 @@ def change_rows(rows: list[Row], do: str, brought: Row | None) -> list[Row]:
     return rows
 
 
+def still_sold(device: Device) -> str:
+    """Why this device cannot be taken out of its lot. Its sale needs the price it has there."""
+    return f"{device_name(device)} is sold. Undo its sale before you take it out."
+
+
 def read_lot(
     form: MultiDict, home: str, known: Mapping[int, Device]
 ) -> tuple[dict, list[LotDevice], dict[str, str]]:
@@ -191,6 +196,8 @@ def read_lot(
         if device and device.got_on and values["bought_on"] and device.got_on < values["bought_on"]:
             typed.errors.setdefault(name, "You got this device before the purchase date of the lot.")
         no_price = share is None and values["total_cents"] is None and "price" not in typed.errors
+        if no_price and device and device.sold_on:
+            typed.errors.setdefault(f"row_share-{place}", "It is sold, so it needs a price.")
         # Even shares are empty on the page, so they would be gone without a word too.
         had_share = device and device.lot and device.lot.total_cents is not None and form.get("mode") == "each"
         if no_price and device and device.price_cents is not None and (device.lot is None or had_share):

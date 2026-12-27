@@ -13,6 +13,7 @@ from conftest import (
     first_start,
     saved,
     saved_lot,
+    sell,
     shares,
     shown,
     submit,
@@ -20,7 +21,9 @@ from conftest import (
 )
 
 from refurblog.database import get_db
+from refurblog.lot_store import change_lot
 from refurblog.models import Lot
+from refurblog.sale_store import sell_device
 
 EDIT = "/lots/1/edit"
 EACH = {"mode": "each", "price": ""}
@@ -365,6 +368,117 @@ def test_price_can_be_removed(app, owner):
     assert send(owner, open_edit(owner), mode="each", row_share=["30", "40"]).status_code == 302
     assert send(owner, open_edit(owner), row_share=["30", ""]).status_code == 302
     assert shares(app) == [3000, None]
+
+
+# Sold devices
+
+
+OUT = 'Dell 14" is sold. Undo its sale before you take it out.'
+
+
+@pytest.mark.parametrize("own_shares", [["", "", "", ""], ["45", "25", "25", "25"]])
+def test_sold_device_cannot_leave_its_lot(app, owner, own_shares):
+    add_lot(owner, shares=own_shares)
+    old = press(owner, open_edit(owner), "take-0")  # Taken out here, and then sold in another tab.
+    sell(owner)
+    before = everything(app)
+    answer = send(owner, old, name="Late")
+    assert answer.status_code == 422 and OUT in words(answer) and everything(app) == before
+    assert STAYS not in words(answer) and "add up" not in words(answer)
+    # The row is back, so saving again works.
+    form = fields_in(answer, EDIT)
+    assert form.getlist("row_device") == ["2", "3", "4", "1"] and 'id="row_model-3-error"' in answer.text
+    assert send(owner, form).status_code == 302
+    assert everything(app) == ({**before[0], "name": "Late"}, before[1])
+
+
+def test_sold_device_comes_back_with_its_share(app, owner):
+    # The others were given everything. An empty share would then be 0, and the profit too high.
+    add_lot(owner)
+    old = press(owner, open_edit(owner), "take-0")
+    sell(owner)
+    before = everything(app)
+    form = fields_in(send(owner, old, row_share=["40", "40", "40"]), EDIT)
+    assert form.getlist("row_share") == ["40", "40", "40", "30"]
+    answer = send(owner, form)
+    assert answer.status_code == 422 and "The shares add up to 150, but the total is 120." in words(answer)
+    assert everything(app) == before
+
+
+def test_take_out_button_of_a_sold_device(app, owner):
+    add_lot(owner)
+    sell(owner)
+    answer = send(owner, open_edit(owner), "take-0")
+    form = fields_in(answer, EDIT)
+    assert answer.status_code == 200 and OUT in words(answer) and 'id="row_model-0-error"' in answer.text
+    assert form.getlist("row_device") == ["1", "2", "3", "4"]
+    # The others can still go.
+    assert send(owner, press(owner, form, "take-1")).status_code == 302 and in_lot(app) == [1, 3, 4]
+
+
+def test_only_device_of_a_lot_is_sold(app, owner):
+    add_lot(owner, ('Dell 14"',))
+    old = press(owner, open_edit(owner), "take-0")
+    sell(owner)
+    answer = send(owner, old)
+    assert answer.status_code == 422 and OUT in words(answer) and "Add at least one device." not in words(answer)
+    assert in_lot(app) == [1]
+
+
+def test_sold_device_can_be_put_in_and_taken_out_again(app, owner):
+    add_device(owner, model="Single", price="35", currency="EUR", got_on="2026-12-25")
+    sell(owner)
+    add_lot(owner, ("Dell",))
+    form = press(owner, open_edit(owner), "bring", bring="1")
+    assert press(owner, form, "take-1").getlist("row_device") == ["2"]
+    assert send(owner, form).status_code == 302 and in_lot(app) == [1, 2]
+    assert saved(app)["status"] == "sold" and shares(app) == [6000, 6000]
+
+
+@pytest.mark.parametrize("change", [
+    {"mode": "each", "row_share": ["", "40"]}, {"mode": "each", "row_share": ["", ""]}, {"price": ""},
+])
+@pytest.mark.parametrize("fields", [{}, {"shares": ["30", "40"], **EACH}])
+def test_sold_device_needs_a_price_in_its_lot(app, owner, fields, change):
+    add_lot(owner, ("Dell", "Acer"), **fields)
+    sell(owner)
+    before = everything(app)
+    answer = send(owner, open_edit(owner), **change | ({"row_share": ["", ""]} if "price" in change else {}))
+    assert answer.status_code == 422 and everything(app) == before
+    assert words(answer).count("It is sold, so it needs a price.") == 1
+    assert 'id="row_share-0-error"' in answer.text
+
+
+def test_price_of_a_sold_device_can_change(app, owner):
+    add_lot(owner, ("Dell", "Acer"))
+    sell(owner)
+    assert send(owner, open_edit(owner), mode="each", row_share=["0", "50"]).status_code == 302
+    assert shares(app) == [0, 5000] and saved(app)["status"] == "sold"
+
+
+def test_sold_while_its_lot_is_being_saved(app, owner, monkeypatch):
+    add_lot(owner)
+    form = press(owner, open_edit(owner), "take-0")
+
+    def too_late(db, *change):
+        sale = {"sold_cents": 1, "sold_currency": "EUR", "sold_rate": 1_000_000, "sold_on": date(2026, 12, 25)}
+        sell_device(db, 1, sale)
+        return change_lot(db, *change)
+
+    monkeypatch.setattr("refurblog.lots.change_lot", too_late)
+    answer = send(owner, form)
+    assert answer.status_code == 422 and OUT in words(answer) and in_lot(app) == [1, 2, 3, 4]
+
+
+def test_changed_lot_with_a_sold_device(app, owner):
+    # The old page never had this device, so it does not take it out either.
+    add_device(owner, price="35", currency="EUR", got_on="2026-12-25")
+    sell(owner)
+    add_lot(owner, ("Dell",))
+    old = open_edit(owner)
+    send(owner, press(owner, open_edit(owner), "bring", bring="1"))
+    answer = send(owner, old)
+    assert answer.status_code == 409 and CHANGED in words(answer) and "is sold" not in words(answer)
 
 
 # Two tabs

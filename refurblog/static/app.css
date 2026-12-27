@@ -745,18 +745,30 @@ dd {
   max-width: 720px;
 }
 
-.lot-price {
+/* How much of its money is back. */
+.payback {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 0 16px;
-  margin-top: 8px;
+  align-content: start;
+  gap: 8px 16px;
 }
 
-.lot-price strong {
+/* Side by side, or below each other if the amounts are long. */
+.payback > .total {
+  flex: 1 1 auto;
+}
+
+.payback .total strong {
   font-size: 28px;
-  letter-spacing: -0.02em;
+}
+
+.payback > :not(.total) {
+  flex: 1 1 100%;
+}
+
+.balance {
+  font-size: 20px;
+  font-weight: 700;
 }
 
 .in-lot {
@@ -767,7 +779,8 @@ dd {
 
 .in-lot a {
   display: grid;
-  grid-template: "square name amount" "square state number" / 13px minmax(0, 1fr) auto;
+  grid-template: "square name amount" "square state number" "square detail detail" / 13px minmax(0, 1fr) auto;
+  align-content: center;
   align-items: center;
   gap: 0 12px;
   min-height: 62px;
@@ -790,7 +803,11 @@ dd {
   text-align: right;
 }
 
-.in-lot .state, .in-lot .small-number {
+.in-lot .amount b {
+  color: var(--blue);
+}
+
+.in-lot .state, .in-lot .small-number, .in-lot .detail {
   color: var(--quiet);
   font-size: 14px;
 }
@@ -799,9 +816,40 @@ dd {
   grid-area: state;
 }
 
+.in-lot .detail {
+  grid-area: detail;
+}
+
 .in-lot .small-number {
   grid-area: number;
   text-align: right;
+}
+
+@media (min-width: 900px) {
+  /* The money is beside the devices. */
+  .lot {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: auto auto 1fr;
+    gap: 20px 32px;
+    max-width: 1040px;
+  }
+
+  .lot > :first-child, .lot > dl, .lot > .button {
+    grid-column: 1 / -1;
+  }
+
+  .lot > .in-lot {
+    grid-area: 2 / 1 / span 2;
+  }
+
+  .lot > .payback {
+    grid-area: 2 / 2;
+  }
+
+  .lot > .lot-costs {
+    grid-area: 3 / 2;
+    align-content: start;
+  }
 }
 
 /* The colored square of a status. */

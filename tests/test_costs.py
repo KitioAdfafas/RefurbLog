@@ -1,8 +1,19 @@
+import html
 import re
 from datetime import timedelta
 
 import pytest
-from conftest import add_cost, add_device, add_lot, change_status, count_devices, first_start, read_form, words
+from conftest import (
+    add_cost,
+    add_device,
+    add_lot,
+    change_status,
+    count_devices,
+    first_start,
+    read_form,
+    sell,
+    words,
+)
 from sqlalchemy import select
 
 from refurblog.cost_store import add_cost as save_cost
@@ -211,6 +222,110 @@ def test_note_shows_as_typed(lot):
     device, page = lot.get("/devices/1").text, lot.get("/lots/1").text
     assert "&lt;b&gt;Ad&lt;/b&gt;" in device and "&lt;b&gt;Van&lt;/b&gt;" in device and "<b>" not in device
     assert "&lt;b&gt;Van&lt;/b&gt;" in page and "<b>" not in page
+
+
+# The payback of a lot
+
+
+def lot_text(client):
+    return words(client.get("/lots/1"))
+
+
+def rows(client):
+    """The text of every device on the page of the lot, without its number."""
+    found = re.search(r'<ul class="in-lot">.*?</ul>', client.get("/lots/1").text, re.S)[0]
+    texts = [" ".join(re.sub(r"<[^>]*>", " ", row).split()) for row in re.findall(r"<li>(.*?)</li>", found, re.S)]
+    return [re.sub(r" \d{8}-\d\d", "", text).replace("&#34;", '"') for text in texts]
+
+
+def test_payback_on_the_lot_page(lot):
+    assert "Paid 120 EUR Got back 0 EUR 120 to go" in lot_text(lot) and "Profit so far" not in lot_text(lot)
+    add_cost(lot, "/lots/1", price="20")
+    sell(lot)
+    assert "Paid 140 EUR Got back 120 EUR 20 to go Profit so far +85 EUR" in lot_text(lot)
+    sell(lot, 2, price="100")
+    sell(lot, 3, price="70")
+    assert "Paid 140 EUR Got back 290 EUR 150 ahead Profit so far +185 EUR" in lot_text(lot)
+
+
+def test_payback_that_is_exactly_even(lot):
+    sell(lot)
+    assert "Got back 120 EUR All paid back" in lot_text(lot)
+    assert "to go" not in lot_text(lot) and "ahead" not in lot_text(lot)
+
+
+def test_what_was_paid_for_a_lot(lot):
+    add_cost(lot, "/lots/1", price="20", spent_on="2026-12-25")
+    add_cost(lot, "/devices/1", price="5")
+    add_cost(lot, "/devices/4", price="2.50")
+    text = lot_text(lot)
+    assert "Paid 147.50 EUR" in text
+    assert "Lot price 120 EUR Shipping 25 December 2026 20 EUR Devices' own costs 7.50 EUR" in html.unescape(text)
+
+
+def test_lot_page_shows_cost_and_profit_per_device(lot):
+    add_cost(lot, "/lots/1", price="20")
+    add_cost(lot, "/devices/3", price="5")
+    sell(lot)
+    sell(lot, 2, price="20")
+    assert rows(lot) == [
+        'Dell 14" Profit +85 Sold Cost 35, sold for 120',
+        'Aspire 3 17" Profit -15 Sold Cost 35, sold for 20',
+        "Latitude E5430 Cost 40 Arrived",
+        "Old Acer Cost 35 Arrived",
+    ]
+
+
+def test_sold_for_exactly_its_cost_or_for_nothing(owner):
+    add_lot(owner, models=["First", "Second"], shares=["30", "30"], price="60")
+    sell(owner, price="30")
+    sell(owner, 2, price="0")
+    assert rows(owner) == ["First Profit 0 Sold Cost 30, sold for 30", "Second Profit -30 Sold Cost 30, sold for 0"]
+
+
+def test_rows_of_a_lot_with_nothing_noted(owner):
+    add_lot(owner, models=["First"], price="")
+    assert rows(owner) == ["First Arrived"]
+
+
+def test_lot_page_in_another_currency(client):
+    first_start(client, currency="MKD")
+    add_lot(client, currency="EUR", rate="61.5", rate_for="EUR")
+    add_cost(client, "/lots/1", price="20", currency="EUR", rate="61.5", rate_for="EUR")
+    sell(client, price="120", currency="EUR", rate="60", rate_for="EUR")
+    text = lot_text(client)
+    assert "Paid 8,610 MKD Got back 7,200 MKD 1,410 to go Profit so far +5,047.50 MKD" in text
+    assert "Lot price 120 EUR (7,380 MKD)" in text and "20 EUR (1,230 MKD)" in text
+    assert rows(client)[:2] == [
+        'Dell 14" Profit +5,047.50 Sold Cost 2,152.50, sold for 7,200', 'Aspire 3 17" Cost 2,152.50 Arrived',
+    ]
+
+
+def test_payback_is_not_called_complete_while_a_price_is_missing(owner):
+    add_lot(owner, models=["First", "Second"], shares=["30", ""], mode="each", price="")
+    add_cost(owner, "/devices/2", price="5")
+    sell(owner, price="35")
+    text = lot_text(owner)
+    assert "Paid 35 EUR Got back 35 EUR 1 device without a price" in text
+    assert "All paid back" not in text and "to go" not in text
+    assert rows(owner)[1] == "Second Cost 5 Arrived No price"
+
+
+def test_lot_with_costs_but_no_price(owner):
+    add_lot(owner, price="")
+    add_cost(owner, "/lots/1", price="20")
+    text = lot_text(owner)
+    assert "Paid 20 EUR Got back 0 EUR No price noted" in text and "to go" not in text and "Lot price" not in text
+
+
+def test_free_lot(owner):
+    add_lot(owner, price="0")
+    assert "Paid 0 EUR Got back 0 EUR" in lot_text(owner) and "Lot price 0 EUR" in lot_text(owner)
+
+
+def test_kept_device_was_paid_for_too(lot):
+    change_status(lot, 4, status="kept")
+    assert "Paid 120 EUR" in lot_text(lot)
 
 
 # Changing
