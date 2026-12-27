@@ -4,12 +4,14 @@ Every function first ends the read that the login check left open, and then star
 That way SQLite lets saves at the same moment wait for each other instead of failing.
 """
 
+from collections import defaultdict
 from datetime import date
 
 from sqlalchemy import delete, select, update
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm import Session, joinedload, selectinload
+from sqlalchemy.orm.attributes import set_committed_value
 
 from refurblog.models import NOT_HERE_YET, NOT_IN_YET, PRICE_COLUMNS, Base, Cost, Device, Lot, NumberDay, Part
 from refurblog.money import is_even, split_evenly
@@ -33,10 +35,34 @@ def today() -> date:
     return date.today()
 
 
-def every_device(db: Session) -> list[Device]:
-    """All devices, newest first, with everything that sums.py needs, in a few reads and not one per device."""
-    lot = selectinload(Device.lot).options(selectinload(Lot.devices), selectinload(Lot.costs))
-    return list(db.scalars(select(Device).options(lot, selectinload(Device.costs)).order_by(Device.id.desc())))
+def every_part(db: Session) -> list[Part]:
+    """All parts with their moves, the oldest first, in one read."""
+    return list(db.scalars(select(Part).options(joinedload(Part.moves)).order_by(Part.id)).unique())
+
+
+def every_device(db: Session, parts: list[Part] | None = None) -> list[Device]:
+    """All devices, newest first, with everything that sums.py needs, in a few reads and not one per device.
+
+    `parts` is the answer of every_part, for a page that needs both. Without it, that is one more read here.
+    """
+    parts = every_part(db) if parts is None else parts
+    costs = selectinload(Device.lot).selectinload(Lot.costs), selectinload(Device.costs)
+    devices = list(db.scalars(select(Device).options(*costs).order_by(Device.id.desc())))
+    # Everything is here already, so these lists do not have to be read again.
+    in_lot, inside, taken_out = defaultdict(list), defaultdict(list), defaultdict(list)
+    for device in reversed(devices):
+        in_lot[device.lot].append(device)
+    for part in parts:
+        inside[part.device_id].append(part)
+        for move in part.moves:
+            set_committed_value(move, "part", part)
+            taken_out[move.device_id].append(move)
+    for device in devices:
+        set_committed_value(device, "parts", inside[device.id])
+        set_committed_value(device, "taken_out", sorted(taken_out[device.id], key=lambda move: move.id))
+        if device.lot:
+            set_committed_value(device.lot, "devices", in_lot[device.lot])
+    return devices
 
 
 def add_device(db: Session, values: dict, form_key: str) -> int:

@@ -4,7 +4,7 @@ from flask import Blueprint, Flask, render_template
 from sqlalchemy import select
 
 from refurblog.database import get_db, home_currency
-from refurblog.device_store import every_device, today
+from refurblog.device_store import every_device, every_part, today
 from refurblog.models import Cost
 from refurblog.sums import device_sums, four_numbers, is_unsold, months
 
@@ -20,15 +20,16 @@ def init_money_page(app: Flask) -> None:
 def show():
     """Every month with a sale or a general cost, and every unsold device with what it cost."""
     db = get_db()
-    devices = every_device(db)
+    parts = every_part(db)
+    devices = every_device(db, parts)
     general = db.scalars(select(Cost).where(Cost.device_id.is_(None), Cost.lot_id.is_(None))).all()
     currency = home_currency()  # Every call is one more read.
     unsold = [device for device in devices if is_unsold(device)]
     return render_template(
         "money.html",
         currency=currency,
-        months=months(devices, general, currency),
-        numbers=four_numbers(devices, currency, today()),
+        months=months(devices, general, currency, parts),
+        numbers=four_numbers(devices, currency, today(), parts),
         unsold=unsold,
         sums=device_sums(unsold, currency),
     )

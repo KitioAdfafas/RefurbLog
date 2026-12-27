@@ -8,11 +8,8 @@ from refurblog.sums import cost_home, home_prices
 
 
 def device_name(device: Device) -> str:
-    """Brand and model, without the brand twice when the model already starts with it."""
-    brand, model = device.brand, device.model
-    if not brand or f"{model} ".casefold().startswith(f"{brand} ".casefold()):
-        return model
-    return f"{brand} {model}"
+    """Brand and model."""
+    return device.name
 
 
 def size_text(gb: int) -> str:

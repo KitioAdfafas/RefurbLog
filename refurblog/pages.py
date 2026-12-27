@@ -9,7 +9,7 @@ from werkzeug.exceptions import HTTPException, InternalServerError, NotFound
 
 from refurblog.database import get_db, home_currency
 from refurblog.device_list import GROUPS, SORTS, arrange, bought_on, days_ago, read_view
-from refurblog.device_store import every_device, today
+from refurblog.device_store import every_device, every_part, today
 from refurblog.models import Device
 from refurblog.money import money_text
 from refurblog.sums import DeviceSums, bar_parts, device_sums, four_numbers, is_unsold
@@ -44,7 +44,8 @@ class BarPart:
 @pages.get("/")
 def home():
     """The device list as it was searched, grouped and sorted, with one device open."""
-    devices = every_device(get_db())
+    parts = every_part(get_db())
+    devices = every_device(get_db(), parts)
     view = read_view(request.args)
     currency = home_currency()  # Every call is one more read.
     sums = device_sums(devices, currency)
@@ -68,7 +69,7 @@ def home():
         asked=asked,
         picked=picked,
         opened=opened,
-        numbers=four_numbers(devices, currency, day),
+        numbers=four_numbers(devices, currency, day, parts),
         bar=tied_up_bar(devices, sums, opened),
         today=day,
     )

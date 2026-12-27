@@ -240,6 +240,13 @@ class Device(Base):
     parts: Mapped[list["Part"]] = relationship(back_populates="device", order_by="Part.id", cascade="all")
     taken_out: Mapped[list["PartMove"]] = relationship(back_populates="device", order_by="PartMove.id")
 
+    @property
+    def name(self) -> str:
+        """Brand and model, without the brand twice when the model already starts with it."""
+        if not self.brand or f"{self.model} ".casefold().startswith(f"{self.brand} ".casefold()):
+            return self.model
+        return f"{self.brand} {self.model}"
+
 
 class Cost(Base):
     """Money spent on a device or on a whole lot. One that belongs to neither is a general cost."""

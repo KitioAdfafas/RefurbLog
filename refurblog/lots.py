@@ -5,7 +5,7 @@ from dataclasses import replace
 from flask import Blueprint, Flask, Response, abort, redirect, render_template, request, url_for
 from markupsafe import Markup
 from sqlalchemy import and_, or_, select
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import joinedload, selectinload
 
 from refurblog.database import get_db, home_currency
 from refurblog.device_store import SaleDoesNotFit
@@ -29,7 +29,7 @@ from refurblog.lot_form import (
     unfinished,
 )
 from refurblog.lot_store import LotChanged, add_lot, change_lot, delete_lot, lot_state
-from refurblog.models import CURRENCIES, Device, Lot
+from refurblog.models import CURRENCIES, Device, Lot, Part, PartMove
 from refurblog.money import money_text, rate_pair, rate_text
 from refurblog.once import form_key, new_key
 from refurblog.rates import last_rate
@@ -64,7 +64,13 @@ def add():
 @lots.get(LOT)
 def show(lot_id: int):
     """A lot with all its devices, and how much of its money is back."""
-    lot = _lot_or_404(lot_id, selectinload(Lot.devices).selectinload(Device.costs))
+    # A few reads for all devices together. A part can also have been in devices outside this lot.
+    moves = selectinload(Part.moves).joinedload(PartMove.device)
+    lot = _lot_or_404(lot_id, selectinload(Lot.devices).options(
+        selectinload(Device.costs),
+        selectinload(Device.parts).options(moves),
+        selectinload(Device.taken_out).joinedload(PartMove.part).options(joinedload(Part.device), moves),
+    ))
     home = home_currency()
     return render_template("lot.html", lot=lot, sums=lot_sums(lot, home), devices=device_sums(lot.devices, home))
 

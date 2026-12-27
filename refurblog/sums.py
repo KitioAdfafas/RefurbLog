@@ -9,17 +9,24 @@ from dataclasses import dataclass
 from datetime import date
 from itertools import accumulate, pairwise
 
-from refurblog.models import COST_KINDS, Cost, Device, Lot
+from refurblog.models import COST_KINDS, Cost, Device, Lot, Part
 from refurblog.money import home_shares, split_evenly, to_home
+
+# How the line of a part ends while it is not simply in its device.
+PART_NOW = {"ordered": ", ordered", "arrived": ", arrived", "thrown_away": ", thrown away"}
 
 
 @dataclass(frozen=True)
 class Line:
-    """One part of what a device cost. `cost` is empty for its price or its share of the lot."""
+    """One line of what a device cost. It has a `cost` or a `part`, or neither if it is the price or a share of it.
+
+    A part that was taken out has a line below 0, for the price that came off this device.
+    """
 
     label: str
     cents: int
     cost: Cost | None
+    part: Part | None = None
 
 
 @dataclass(frozen=True)
@@ -30,10 +37,24 @@ class DeviceSums:
     has_price: bool
     sold_for: int | None
     expected: int | None  # only while it is unsold
+    planned: int = 0  # for parts to order, which are not in the cost
+    planned_unknown: int = 0  # parts to order without a price
+    not_in_yet: int = 0  # the part of the cost for parts that are ordered or arrived
 
     @property
     def cost(self) -> int:
+        """Below 0 if the parts that were taken out were worth more than all of it."""
         return sum(line.cents for line in self.lines)
+
+    @property
+    def break_even(self) -> int:
+        """The lowest price without a loss."""
+        return max(self.cost, 0)
+
+    @property
+    def sale_cost(self) -> int:
+        """What it would cost if you sold it now, because parts that are not in it yet stay with you."""
+        return self.cost - self.not_in_yet
 
     @property
     def price(self) -> int | None:
@@ -46,8 +67,9 @@ class DeviceSums:
         return sum(line.cents for line in self.lines if line.cost and line.cost.device_id is not None)
 
     def percent(self, line: Line) -> int:
-        """How much of the cost a line is, for the width of its bar."""
-        return (200 * line.cents + self.cost) // (2 * self.cost) if self.cost else 0
+        """How much of everything that was spent a line is, for the width of its bar. 0 for a part taken out."""
+        spent = sum(max(line.cents, 0) for line in self.lines)
+        return (200 * max(line.cents, 0) + spent) // (2 * spent) if spent else 0
 
     @property
     def profit(self) -> int | None:
@@ -57,21 +79,32 @@ class DeviceSums:
     def expected_profit(self) -> int | None:
         return None if self.expected is None or not self.has_price else self.expected - self.cost
 
+    @property
+    def expected_with_parts(self) -> int | None:
+        """The expected profit after the parts to order, as far as their price is known. None if there are none."""
+        if self.expected_profit is None or not (self.planned or self.planned_unknown):
+            return None
+        return self.expected_profit - self.planned
+
 
 @dataclass(frozen=True)
 class LotSums:
-    """How much of the money for a lot is back. `profit` only counts the devices that are sold.
+    """How much of the money for a lot is back. `profit` counts the sold devices, and sold parts out of its devices.
 
-    `paid` is the price, the costs of the lot and the devices' own costs. The price is empty if none is noted.
+    `paid` is the price, the costs of the lot, the devices' own costs and the parts from outside. The price is
+    empty if none is noted. A part that leaves the lot is money back, but not while it is in stock.
     """
 
     price: int | None
     own_costs: int
     without_price: int  # devices, whose price is missing in `paid`
     paid: int
+    parts: int  # in `paid`
     got_back: int
+    parts_back: int  # in `got_back`
     profit: int
     sold: int
+    sold_parts: int
 
     @property
     def ahead(self) -> int:
@@ -81,36 +114,63 @@ class LotSums:
 
 @dataclass(frozen=True)
 class Month:
-    """The devices sold in a month with their profit, and its general costs. The newest come first."""
+    """The devices and parts sold in a month with their profit, its general costs, and the parts that were lost.
+
+    The newest come first.
+    """
 
     first: date
     sold: tuple[tuple[Device, int], ...]
     general: tuple[tuple[Cost, int], ...]
+    parts: tuple[tuple[Part, int], ...]
+    lost: tuple[tuple[Part, int], ...]
 
     @property
     def profit(self) -> int:
-        return sum(profit for _, profit in self.sold)
+        return sum(profit for _, profit in (*self.sold, *self.parts))
 
     @property
     def general_total(self) -> int:
         return sum(cents for _, cents in self.general)
 
     @property
+    def lost_total(self) -> int:
+        return sum(cents for _, cents in self.lost)
+
+    @property
     def left(self) -> int:
-        return self.profit - self.general_total
+        return self.profit - self.general_total - self.lost_total
 
 
 @dataclass(frozen=True)
 class Numbers:
-    """The numbers above the device list. `profit` and `sold` are those of the current month."""
+    """The numbers above the device list. `profit` and what was sold are those of the current month."""
 
     unsold: int
     ready: int
     without_price: int  # unsold devices, whose price is missing in `tied_up`
     tied_up: int
+    stock: int  # in `tied_up`
     profit: int
     sold: int
+    sold_parts: int
     to_order: int
+    planned: int  # for the parts to order
+    planned_unknown: int  # parts to order without a price
+
+
+@dataclass(frozen=True)
+class PileRow:
+    """A device in the For parts pile, with the parts that were taken out of it.
+
+    `left` is its cost without them, but never below 0. It is empty if nobody knows what the device cost.
+    """
+
+    device: Device
+    cost: int
+    taken: tuple[Part, ...]
+    left: int | None
+    sold_for: int | None
 
 
 def known_total(amounts: Iterable[int | None]) -> int | None:
@@ -159,6 +219,7 @@ def device_sums(devices: Iterable[Device], home: str) -> dict[int, DeviceSums]:
 
 def _sums(device: Device, price: int | None, shares: list[Line], home: str) -> DeviceSums:
     lines = [*shares, *(Line(COST_KINDS[cost.kind], cost_home(cost, home), cost) for cost in device.costs)]
+    lines += [line for part in _parts_of([device]) for line in _part_lines(part, device, home)]
     if price is not None:
         split = device.lot and device.lot.total_cents is not None
         lines.insert(0, Line("Share of the lot" if split else "Price", price, None))
@@ -167,7 +228,62 @@ def _sums(device: Device, price: int | None, shares: list[Line], home: str) -> D
         sold_for = to_home(device.sold_cents, device.sold_currency, device.sold_rate, home)
     elif is_unsold(device) and device.expected_cents is not None:
         expected = to_home(device.expected_cents, device.expected_currency, device.expected_rate, home)
-    return DeviceSums(tuple(lines), price is not None, sold_for, expected)
+    planned = [part for part in device.parts if part.state == "to_order"]
+    not_in_yet = [part for part in device.parts if part.state in ("ordered", "arrived")]
+    return DeviceSums(
+        tuple(lines), price is not None, sold_for, expected,
+        planned=_worth(planned, home),
+        planned_unknown=_without_price(planned),
+        not_in_yet=_worth(not_in_yet, home),
+    )
+
+
+def part_values(part: Part, home: str) -> list[int]:
+    """What was paid for a part, and then the price of every take-out. The last one is what it is worth now.
+
+    Each price is converted once. The same cents come off one place and go onto the next, so none are lost.
+    """
+    paid = 0 if part.price_cents is None else to_home(part.price_cents, part.currency, part.rate, home)
+    return [paid, *(to_home(move.price_cents, move.currency, move.rate, home) for move in part.moves)]
+
+
+def _stops(part: Part) -> list[Device | None]:
+    """Every device a part was in, and then where it is now. It came to each one for the value at the same place."""
+    return [*(move.device for move in part.moves), part.device]
+
+
+def _parts_of(devices: Iterable[Device]) -> list[Part]:
+    """Every part that is in one of these devices or meant for it, or that was taken out of it."""
+    parts = {part for device in devices for part in (*device.parts, *(move.part for move in device.taken_out))}
+    return sorted(parts, key=lambda part: part.id)
+
+
+def _part_lines(part: Part, device: Device, home: str) -> list[Line]:
+    """What a part added to the cost of a device each time it came, and what came off when it was taken out."""
+    if part.state == "to_order":
+        return []
+    lines, values, stops = [], part_values(part, home), _stops(part)
+    for place, (before, here) in enumerate(pairwise([None, *stops])):
+        if here is not device:
+            continue
+        is_now = place == len(part.moves)
+        # A part that was already inside came with the device.
+        if place or part.price_cents is not None:
+            origin = f" from {before.name}" if before not in (None, device) else ""
+            state = PART_NOW.get(part.state, "") if is_now else ""
+            lines.append(Line(f"{part.name}{origin}{state}", values[place], None, part))
+        if not is_now:
+            lines.append(Line(f"{part.name}, taken out", -values[place + 1], None, part))
+    return lines
+
+
+def _worth(parts: Iterable[Part], home: str) -> int:
+    """What these parts are worth now, together."""
+    return sum(part_values(part, home)[-1] for part in parts)
+
+
+def _without_price(parts: Iterable[Part]) -> int:
+    return sum(part.price_cents is None for part in parts)
 
 
 def lot_sums(lot: Lot, home: str) -> LotSums:
@@ -175,47 +291,132 @@ def lot_sums(lot: Lot, home: str) -> LotSums:
     sums = device_sums(lot.devices, home).values()
     prices = [device.price for device in sums if device.has_price]
     sold = [device for device in sums if device.sold_for is not None]
+    parts = _parts_of(lot.devices)
+    crossed = [_across(part, lot, home) for part in parts]
+    parts_in, parts_back = sum(came for came, _ in crossed), sum(went for _, went in crossed)
+    # The last device a part was taken out of decides which lot has its sale.
+    sold_parts = [part for part in parts if part.state == "sold" and part.moves[-1].device.lot_id == lot.id]
     return LotSums(
         price=sum(prices) if prices else None,
         own_costs=sum(device.own_costs for device in sums),
         without_price=len(sums) - len(prices),
-        paid=sum(device.cost for device in sums),
-        got_back=sum(device.sold_for for device in sold),
-        profit=sum(device.profit for device in sold),
+        paid=sum(line.cents for device in sums for line in device.lines if line.part is None) + parts_in,
+        parts=parts_in,
+        got_back=sum(device.sold_for for device in sold) + parts_back,
+        parts_back=parts_back,
+        profit=sum(device.profit for device in sold) + sum(_part_profit(part, home) for part in sold_parts),
         sold=len(sold),
+        sold_parts=len(sold_parts),
     )
 
 
-def months(devices: Iterable[Device], general: Iterable[Cost], home: str) -> list[Month]:
-    """Every month with a sale or a general cost, newest first. `general` are the costs of no device or lot."""
+def _across(part: Part, lot: Lot, home: str) -> tuple[int, int]:
+    """What a part brought into a lot from outside, and what it was worth each time it left for good.
+
+    Moves inside the lot are neither. In stock it has not left yet: only a sale or another device decides.
+    """
+    came = went = 0
+    was_in = False
+    if part.state != "to_order":
+        for device, cents in zip(_stops(part), part_values(part, home)):
+            if device is None:
+                continue
+            is_in = device.lot_id == lot.id
+            if is_in and not was_in:
+                came += cents
+            elif was_in and not is_in:
+                went += cents
+            was_in = is_in
+    if was_in and part.state == "sold":
+        went += _part_sold_for(part, home)
+    return came, went
+
+
+def _part_sold_for(part: Part, home: str) -> int:
+    return to_home(part.sold_cents, part.sold_currency, part.sold_rate, home)
+
+
+def _part_profit(part: Part, home: str) -> int:
+    return _part_sold_for(part, home) - part_values(part, home)[-1]
+
+
+def stock_of(parts: Iterable[Part], home: str) -> tuple[tuple[Part, int], ...]:
+    """The parts that are in stock or ordered for no device, with what they are worth."""
+    return tuple(
+        (part, part_values(part, home)[-1])
+        for part in parts
+        if part.state in ("ordered", "in_stock") and part.device_id is None
+    )
+
+
+def pile_of(devices: Iterable[Device], home: str) -> list[PileRow]:
+    """The For parts pile, in the order of these devices. The sold ones are still in it."""
+    pile = [device for device in devices if device.status == "for_parts"]
+    sums = device_sums(pile, home)
+    return [_pile_row(device, sums[device.id]) for device in pile]
+
+
+def _pile_row(device: Device, sums: DeviceSums) -> PileRow:
+    # The last line of a part that is not in it any more is what it was taken out for.
+    taken = {line.part: -line.cents for line in sums.lines if line.part and line.part.device_id != device.id}
+    left = max(sums.cost, 0) if sums.has_price else None
+    return PileRow(device, sums.cost + sum(taken.values()), tuple(taken), left, sums.sold_for)
+
+
+def pile_left(rows: Iterable[PileRow]) -> int:
+    """What is left to get back from the pile. A sold device counts in the profit instead."""
+    return sum(row.left or 0 for row in rows if row.sold_for is None)
+
+
+def months(
+    devices: Iterable[Device], general: Iterable[Cost], home: str, parts: Iterable[Part] = ()
+) -> list[Month]:
+    """Every month with a sale, a general cost or a lost part, newest first.
+
+    `general` are the costs of no device or lot, and `parts` are all parts. A thrown away part is lost if you
+    paid for it and no device keeps its cost.
+    """
+    parts = _newest_first(parts, "state_on")
     sold = _newest_first((device for device in devices if device.sold_on is not None), "sold_on")
     general = _newest_first(general, "spent_on")
+    sold_parts = [part for part in parts if part.state == "sold"]
+    lost = [part for part in parts if part.state == "thrown_away" and part.device_id is None and part.price_cents]
     sums = device_sums(sold, home)
     firsts = {_month(device.sold_on) for device in sold} | {_month(cost.spent_on) for cost in general}
+    firsts |= {_month(part.state_on) for part in (*sold_parts, *lost)}
     return [
         Month(
             first,
             tuple((device, sums[device.id].profit) for device in sold if _month(device.sold_on) == first),
             tuple((cost, cost_home(cost, home)) for cost in general if _month(cost.spent_on) == first),
+            tuple((part, _part_profit(part, home)) for part in sold_parts if _month(part.state_on) == first),
+            tuple((part, _worth([part], home)) for part in lost if _month(part.state_on) == first),
         )
         for first in sorted(firsts, reverse=True)
     ]
 
 
-def four_numbers(devices: Iterable[Device], home: str, today: date) -> Numbers:
-    """Tied up, unsold, the profit of this month, and what is still to order. `devices` are all of them."""
-    devices = list(devices)
+def four_numbers(devices: Iterable[Device], home: str, today: date, parts: Iterable[Part] = ()) -> Numbers:
+    """Tied up, unsold, the profit of this month, and what is still to order. It needs all devices and parts."""
+    devices, parts = list(devices), list(parts)
     sums = device_sums(devices, home)
     unsold = [device for device in devices if is_unsold(device)]
     sold = [device for device in devices if device.sold_on is not None and _month(device.sold_on) == _month(today)]
+    sold_parts = [part for part in parts if part.state == "sold" and _month(part.state_on) == _month(today)]
+    to_order = [part for part in parts if part.state == "to_order"]
+    stock = sum(cents for _, cents in stock_of(parts, home))
     return Numbers(
         unsold=len(unsold),
         ready=sum(device.status in ("ready", "listed") for device in unsold),
         without_price=sum(not sums[device.id].has_price for device in unsold),
-        tied_up=sum(sums[device.id].cost for device in unsold),
-        profit=sum(sums[device.id].profit for device in sold),
+        tied_up=sum(sums[device.id].cost for device in unsold) + stock,
+        stock=stock,
+        profit=sum(sums[device.id].profit for device in sold) + sum(_part_profit(part, home) for part in sold_parts),
         sold=len(sold),
-        to_order=0,  # There are no parts yet.
+        sold_parts=len(sold_parts),
+        to_order=len(to_order),
+        planned=_worth(to_order, home),
+        planned_unknown=_without_price(to_order),
     )
 
 
