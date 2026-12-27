@@ -189,18 +189,21 @@ def take_out(
     return True
 
 
-def throw_away(db: Session, part_id: int, day: date, seen: str) -> bool:
-    """Throw a part away. Returns False if it is gone.
+def keeps_cost(part: Part) -> Device | None:
+    """The device that has the cost of a part if it is thrown away. Without any, it is a loss.
 
-    Its device keeps the cost. From stock, that is the one it came from last. Without any, it is a loss.
+    From stock, that is the one it came from last.
     """
+    return part.device or (part.moves[-1].device if part.moves else None)
+
+
+def throw_away(db: Session, part_id: int, day: date, seen: str) -> bool:
+    """Throw a part away. Returns False if it is gone. The device from keeps_cost has its cost then."""
     if not start_change(db, Part, part_id):
         return False
     part = db.get(Part, part_id)
-    device_id = part.device_id
-    if device_id is None and part.moves:
-        device_id = part.moves[-1].device_id
-    values = {"state": "thrown_away", "state_on": day, "device_id": device_id}
+    device = keeps_cost(part)
+    values = {"state": "thrown_away", "state_on": day, "device_id": device and device.id}
     with _all_or_nothing(db):
         if _still_to_do(part, seen, ("arrived", "in_stock", "installed"), values):
             if part.state == "installed":
@@ -210,14 +213,18 @@ def throw_away(db: Session, part_id: int, day: date, seen: str) -> bool:
 
 
 def sell_part(db: Session, part_id: int, price: dict, day: date, seen: str) -> bool:
-    """Sell a part for this price, or change its sale. Returns False if it is gone."""
+    """Sell a part from stock for this price, or change its sale. Returns False if it is gone.
+
+    One that arrived for a device has to go in and out of it first. An undone sale ends in stock, so the
+    cost of that device would not be the same again.
+    """
     if not start_change(db, Part, part_id):
         return False
     part = db.get(Part, part_id)
     sale = dict(zip(SOLD, (price[name] for name in PRICE)))
-    values = {"state": "sold", "state_on": day, "device_id": None, **sale}
+    values = {"state": "sold", "state_on": day, **sale}
     with _all_or_nothing(db):
-        if _still_to_do(part, seen, ("arrived", "in_stock", "sold"), values):
+        if _still_to_do(part, seen, ("in_stock", "sold"), values):
             _remember_new_rate(db, (price["currency"], price["rate"]), (part.sold_currency, part.sold_rate))
             set_values(part, values)
     return True

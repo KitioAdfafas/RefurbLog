@@ -337,11 +337,18 @@ def test_save_tapped_twice_adds_one_part(app, owner):
         {**FOR_DELL, "where": "ordered"}, ['Ordered for Dell 14"', "Price 35 EUR"],
         ["Arrived", "Cancelled or refunded", "Edit", "Delete"],
     ),
-    ({**FOR_DELL, "where": "here"}, ['Arrived for Dell 14"'], ["Put in", "Cancelled or refunded", "Edit", "Delete"]),
-    ({"where": "here", "price": "20"}, ["In stock", "Price 20 EUR"], ["Put in", "Edit", "Delete"]),
+    (
+        {**FOR_DELL, "where": "here"}, ['Arrived for Dell 14"'],
+        ["Put in", "Throw away", "Cancelled or refunded", "Edit", "Delete"],
+    ),
+    (
+        {"where": "here", "price": "20"}, ["In stock", "Price 20 EUR"],
+        ["Put in", "Sell", "Throw away", "Edit", "Delete"],
+    ),
     (
         {"where": "installed", "device": "1", "health": "dead"},
-        ['Installed in Dell 14"', "Price None, it came with the device", "Health Dead"], ["Take out", "Edit", "Delete"],
+        ['Installed in Dell 14"', "Price None, it came with the device", "Health Dead"],
+        ["Take out", "Throw away", "Edit", "Delete"],
     ),
 ])
 def test_page_of_a_part(dell, fields, texts, buttons):

@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% from "_field_macros.html" import described, below with context %}
+{% set device = part.device %}
+{% set title = ("Change sale of " if part.state == "sold" else "Sell ") ~ part.name %}
+{% block title %}{{ title }}{% endblock %}
+{% block content %}
+<h1>{{ title }}</h1>
+{% if changed %}
+<p class="notice">This part was changed in the meantime.{% if not device %} <a href="{{ request.path }}">Open it again.</a>{% endif %}</p>
+{% elif errors and not device %}
+<p class="notice">Not saved yet. Check the messages below.</p>
+{% endif %}
+{% if device %}
+{# Only a part in stock can be sold. An undone sale then puts every number back. #}
+<section class="card form">
+  {% if device.sold_on %}
+  <p>{{ device.name }} is sold. Undo its sale first.</p>
+  <a class="button" href="{{ url_for('devices.show', device_id=device.id) }}">Open device</a>
+  {% elif part.state == "installed" %}
+  <p>Take it out of {{ device.name }} first.</p>
+  <a class="button" href="{{ url_for('parts.take_out_of', part_id=part.id) }}">Take out</a>
+  {% else %}
+  <p>It is for {{ device.name }} and counts in its cost. Put it in and take it out first.</p>
+  <a class="button" href="{{ url_for('parts.put_into', part_id=part.id) }}">Put in</a>
+  {% endif %}
+</section>
+{% else %}
+<form class="card form" method="post" action="{{ request.path }}" autocomplete="off" novalidate>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="seen" value="{{ seen }}">
+  {% with price_label = "Sale price" %}
+  {% include "_price_fields.html" %}
+  {% endwith %}
+  <div class="field">
+    <label for="sold_on">Sale date</label>
+    <input type="date" id="sold_on" name="sold_on" value="{{ typed.sold_on }}"{{ described("sold_on", "") }}>
+    {{ below("sold_on", "") }}
+  </div>
+  <p>Break-even price: <strong>{{ worth | money_text(home) }}</strong></p>
+  <button class="button">{{ "Save changes" if part.state == "sold" else "Save sale" }}</button>
+</form>
+{% endif %}
+{% endblock %}

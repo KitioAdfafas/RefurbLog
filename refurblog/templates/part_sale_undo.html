@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}Undo the sale of {{ part.name }}{% endblock %}
+{% block content %}
+{% if changed %}
+<p class="notice">This sale was changed in the meantime. Check it again.</p>
+{% endif %}
+<form class="card form" method="post" action="{{ request.path }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="seen" value="{{ part | part_state }}">
+  <h1>Undo the sale of {{ part.name }}?</h1>
+  <p>It was sold for {{ part.sold_cents | both_text(part.sold_currency, sold_for, home) }} on {{ part.state_on | day_text }}.</p>
+  <p>Its {{ profit | gain_text(home) }} leaves {{ part.state_on | month_text }}. It goes back to stock.</p>
+  <button class="button">Undo sale</button>
+  <a class="button quiet" href="{{ url_for('parts.show', part_id=part.id) }}">Keep it</a>
+</form>
+{% endblock %}

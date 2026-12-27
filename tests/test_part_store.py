@@ -28,6 +28,7 @@ from refurblog.part_store import (
     delete_part,
     order_part,
     part_arrived,
+    keeps_cost,
     part_state,
     put_in,
     sell_part,
@@ -601,17 +602,32 @@ def test_sell_a_part_and_undo_it(db):
     assert moves_of(part) == [(device.id, 1500)]
 
 
-def test_arrived_part_can_be_sold(db):
+def test_arrived_part_cannot_be_sold(db):
+    # Undoing the sale would put it in stock, and not back into the cost of its device.
     [device] = laptops(db, "Dell")
     part = new_part(db, "arrived", device, 3500)
+    refused(db, PartDoesNotFit, sell_part, part.id, price(4000), DAY, part_state(part))
+    put(db, part, device)
+    take(db, part, 3500)
     assert sell_part(db, part.id, price(4000), DAY, part_state(part))
-    assert (place(part), part.price_cents, part.sold_cents) == (("sold", None), 3500, 4000)
+
+
+def test_who_keeps_the_cost_of_a_part(db):
+    a, b = laptops(db, "A", "B")
+    inside, arrived = new_part(db, device=a), new_part(db, "arrived", b, 3500)
+    moved, loose = new_part(db, device=a), new_part(db, "in_stock", cents=2000)
+    take(db, moved, 1500, to=b)
+    take(db, moved, 1200)
+    for part, device in ((inside, a), (arrived, b), (moved, b), (loose, None)):
+        assert keeps_cost(part) is device
+        assert throw_away(db, part.id, DAY, part_state(part))
+        assert part.device is device
 
 
 @pytest.mark.parametrize(("state", "possible"), [
     ("to_order", ["order_part"]),
     ("ordered", ["part_arrived", "cancel_order"]),
-    ("arrived", ["cancel_order", "put_in", "throw_away", "sell_part"]),
+    ("arrived", ["cancel_order", "put_in", "throw_away"]),
     ("in_stock", ["put_in", "throw_away", "sell_part"]),
     ("installed", ["take_out", "throw_away"]),
     ("sold", ["sell_part", "undo_part_sale"]),

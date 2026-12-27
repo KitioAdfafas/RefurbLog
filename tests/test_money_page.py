@@ -5,6 +5,7 @@ from conftest import (
     add_cost,
     add_device,
     add_lot,
+    add_part,
     change_status,
     count_devices,
     fields_in,
@@ -19,6 +20,7 @@ from sqlalchemy import event, func, select
 from refurblog.cost_store import add_cost as save_cost
 from refurblog.database import get_db
 from refurblog.device_store import today
+from refurblog.device_text import month_text
 from refurblog.lot_store import LotDevice
 from refurblog.lot_store import add_lot as save_lot
 from refurblog.models import Cost
@@ -50,6 +52,12 @@ def parts(client):
     texts = re.finditer(r'<section class="card (?:month|tied-up)".*?</section>', page.text, re.S)
     plain = [" ".join(re.sub(r"<[^>]*>", " ", text[0]).split()).replace("&#34;", '"') for text in texts]
     return [text for kind, text in zip(found, plain) if kind == "month"], plain[found.index("tied-up")]
+
+
+def part_step(client, page, part_id=1, **fields):
+    """Fill in one of the pages of a part and send it."""
+    address = f"/parts/{part_id}/{page}"
+    assert client.post(address, data=read_form(client, address) | fields).status_code == 302
 
 
 def count_costs(app):
@@ -131,7 +139,99 @@ def test_note_shows_as_typed(owner, note):
     assert f"Supplies, {escape(note)}</span>" in owner.get("/money").text
 
 
+# Parts in a month
+
+
+def test_loss_on_the_money_page(owner):
+    now = month_text(today())
+    add_device(owner, price="30", currency="EUR")
+    sell(owner, price="80", sold_on=today().isoformat())
+    before = parts(owner)[0]
+    assert before == [f'{now} Profit +50 EUR Dell 14" +50']
+    for name, price in (("Keyboard", "12"), ("Fan", "8")):
+        add_part(owner, name=name, where="here", price=price)
+    part_step(owner, "throw-away", 1)
+    part_step(owner, "throw-away", 2)
+    # The profit stays the same, and what is left gets lower.
+    assert parts(owner)[0] == [
+        f'{now} Profit +50 EUR Dell 14" +50 Thrown away parts -20 EUR Keyboard 12 Fan 8 Left +30 EUR'
+    ]
+    add_general(owner, price="5", spent_on=today().isoformat())
+    assert parts(owner)[0] == [
+        f'{now} Profit +50 EUR Dell 14" +50 General costs -5 EUR Supplies 5 '
+        "Thrown away parts -20 EUR Keyboard 12 Fan 8 Left +25 EUR"
+    ]
+
+
+def test_month_with_only_a_loss(owner):
+    add_part(owner, name="Keyboard", where="here", price="12.50")
+    part_step(owner, "throw-away")
+    assert parts(owner)[0] == [
+        f"{month_text(today())} Profit 0 EUR Thrown away parts -12.50 EUR Keyboard 12.50 Left -12.50 EUR"
+    ]
+    assert "No sales or general costs yet." not in words(owner.get("/money"))
+
+
+def test_lost_order_on_the_money_page(owner):
+    add_part(owner, name="Screen", where="ordered", price="40")
+    part_step(owner, "cancel", lost="10")
+    assert parts(owner)[0] == [f"{month_text(today())} Profit 0 EUR Thrown away parts -10 EUR Screen 10 Left -10 EUR"]
+
+
+def test_months_lead_to_the_parts(owner):
+    for name in ("Sold", "Lost"):
+        add_part(owner, name=name, where="here", price="12")
+    part_step(owner, "sale", 1, price="20", sold_on=today().isoformat())
+    part_step(owner, "throw-away", 2)
+    page = owner.get("/money").text.split('class="card month"')[1].split("</section>")[0]
+    assert re.findall(r'href="([^"]*)"', page) == ["/parts/1", "/parts/2"]
+
+
 # Tied up
+
+
+def test_stock_on_the_money_page(owner):
+    add_device(owner, price="130", currency="EUR")
+    assert parts(owner)[1] == 'Tied up 130 EUR 1 unsold device Dell 14" 130'
+    add_part(owner, name="RAM", where="here", price="12")
+    add_part(owner, name="Fan", where="here", price="8")
+    assert parts(owner)[1] == (
+        'Tied up 150 EUR 130 in devices, 20 in parts 1 unsold device Dell 14" 130 Parts in stock 20'
+    )
+    assert 'href="/parts"' in owner.get("/money").text.split('class="card tied-up"')[1].split("</section>")[0]
+
+
+def test_only_parts_are_tied_up(owner):
+    add_part(owner, where="here", price="20")
+    assert parts(owner)[1] == "Tied up 20 EUR 0 in devices, 20 in parts No unsold devices Parts in stock 20"
+    part_step(owner, "sale", price="25", sold_on=today().isoformat())
+    assert parts(owner)[1] == "Tied up 0 EUR No unsold devices"
+
+
+def test_part_on_its_way_to_the_stock_is_not_called_in_stock(owner):
+    # Its price counts from the day it was ordered. One for a device is in the cost of that device.
+    add_device(owner, price="30", currency="EUR")
+    add_part(owner, where="ordered", price="35", device="1")
+    add_part(owner, where="here", price="5")
+    assert parts(owner)[1].endswith("65 in devices, 5 in parts 1 unsold device Dell 14\" 65 Parts in stock 5")
+    add_part(owner, where="ordered", price="20")
+    assert parts(owner)[1].endswith("Parts in stock or on the way 25")
+
+
+def test_devices_whose_parts_were_worth_more_than_they_cost(owner):
+    add_device(owner, model="Old Acer", price="35", currency="EUR")
+    add_part(owner, name="SSD", kind="drive", where="installed", device="1")
+    part_step(owner, "take-out", price="40")
+    # Nobody has less than nothing tied up in devices, but the page says where the 5 EUR are.
+    assert parts(owner)[1] == (
+        "Tied up 35 EUR 0 in devices, 40 in parts "
+        "The parts you took out were worth 5 EUR more than your devices cost. "
+        "1 unsold device Old Acer 0 Parts in stock 40"
+    )
+    part_step(owner, "sale", price="50", sold_on=today().isoformat())
+    assert parts(owner)[1] == (
+        "Tied up 0 EUR Your parts brought in 5 EUR more than your devices cost. 1 unsold device Old Acer 0"
+    )
 
 
 def test_tied_up_lists_the_unsold_devices(example):
@@ -165,6 +265,18 @@ def test_tied_up_says_which_prices_are_missing(owner):
 def test_free_device_costs_nothing(owner):
     add_device(owner, price="0", currency="EUR")
     assert parts(owner)[1] == 'Tied up 0 EUR 1 unsold device Dell 14" 0'
+
+
+def test_parts_of_a_device_without_a_price(owner):
+    # Nobody knows what it cost, so the page only compares with what was spent.
+    add_device(owner, model="Old Acer")
+    add_part(owner, name="SSD", kind="drive", where="installed", device="1")
+    part_step(owner, "take-out", price="15")
+    assert parts(owner)[1] == (
+        "Tied up 0 EUR 0 in devices, 15 in parts "
+        "The parts you took out were worth 15 EUR more than you spent on your devices so far. "
+        "1 unsold device, 1 without a price Old Acer No price 0 Parts in stock 15"
+    )
 
 
 # General costs

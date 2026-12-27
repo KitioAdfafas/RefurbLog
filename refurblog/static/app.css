@@ -1155,6 +1155,11 @@ dd {
   grid-column: 1 / -1;
 }
 
+/* So that two words fit beside each other on the narrowest phone. */
+.part-buttons > .half {
+  padding: 0 12px;
+}
+
 .part-buttons form .button {
   width: 100%;
 }

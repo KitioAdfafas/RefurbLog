@@ -12,11 +12,16 @@
 <section class="card form">
   <div>
     <h1>{{ part.name }}</h1>
+    {% if state != "sold" %}
     <p>{{ PART_STATES[state] }}
       {%- if state in NOT_IN_YET or state == "installed" %} {{ "in" if state == "installed" else "for" }}
       {% if device %}<a href="{{ url_for('devices.show', device_id=device.id) }}">{{ device | device_name }}</a>{% else %}stock{% endif %}
       {%- endif %}</p>
-    {% if loss %}
+    {% endif %}
+    {% if state == "sold" %}
+    <p>Sold for {{ part.sold_cents | both_text(part.sold_currency, sold_for, home) }} on {{ part.state_on | day_text }}</p>
+    <p class="amount-line"><span>Profit</span><strong>{{ profit | signed_text(home) }}</strong></p>
+    {% elif loss %}
     <p>This is a loss of {{ loss | money_text(home) }} in {{ part.state_on | month_text }}.</p>
     {% elif state == "thrown_away" and device and values[-1] %}
     <p>Its cost stays with <a href="{{ url_for('devices.show', device_id=device.id) }}">{{ device | device_name }}</a>.</p>
@@ -36,8 +41,10 @@
     <dd>{{ PART_KINDS[part.kind] }}</dd>
     <dt>Health</dt>
     <dd>{{ HEALTHS[part.health] }}{% if part.buyer_told %}, the buyer knows{% endif %}</dd>
+    {% if state != "sold" %}
     <dt>Since</dt>
     <dd>{{ part.state_on | day_text }}</dd>
+    {% endif %}
     {% if part.shop_url %}
     <dt>Shop link</dt>
     <dd><a href="{{ part.shop_url }}" target="_blank" rel="noopener noreferrer">{{ part.shop_url | site_name }}</a></dd>
@@ -60,10 +67,19 @@
       <input type="hidden" name="seen" value="{{ seen }}">
       <button class="button">Arrived</button>
     </form>
-    {% elif state in ("arrived", "in_stock") %}
+    {% elif state == "arrived" %}
+    <a class="button half" href="{{ url_for('parts.put_into', part_id=part.id) }}">Put in</a>
+    {% elif state == "in_stock" %}
     <a class="button" href="{{ url_for('parts.put_into', part_id=part.id) }}">Put in</a>
+    <a class="button quiet half" href="{{ url_for('parts.sell', part_id=part.id) }}">Sell</a>
     {% elif state == "installed" and not device.sold_on %}
-    <a class="button" href="{{ url_for('parts.take_out_of', part_id=part.id) }}">Take out</a>
+    <a class="button half" href="{{ url_for('parts.take_out_of', part_id=part.id) }}">Take out</a>
+    {% elif state == "sold" %}
+    <a class="button quiet half" href="{{ url_for('parts.sell', part_id=part.id) }}">Change sale</a>
+    <a class="button quiet half" href="{{ url_for('parts.undo_sale', part_id=part.id) }}">Undo sale</a>
+    {% endif %}
+    {% if state in ("arrived", "in_stock") or (state == "installed" and not device.sold_on) %}
+    <a class="button quiet half" href="{{ url_for('parts.throw', part_id=part.id) }}">Throw away</a>
     {% endif %}
     {% if state in ("ordered", "arrived") %}
     <a class="button quiet" href="{{ url_for('parts.cancel', part_id=part.id) }}">Cancelled or refunded</a>

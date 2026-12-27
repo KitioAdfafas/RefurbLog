@@ -42,12 +42,13 @@ def part_fields(part: Part, home: str) -> dict[str, str]:
 
 def price_fields(row: Part | PartMove, home: str) -> dict[str, str]:
     """What the fields of a price start with. Without one they are empty."""
-    return {
-        "price": "" if row.price_cents is None else money_text(row.price_cents),
-        "currency": row.currency or home,
-        "rate": rate_text(row.rate) if row.rate else "",
-        "rate_for": row.currency or "",
-    }
+    return _amount_fields(row.price_cents, row.currency, row.rate, home)
+
+
+def sale_fields(part: Part, home: str) -> dict[str, str]:
+    """What each field starts with when a part is sold, or when its sale is changed."""
+    day = part.state_on if part.state == "sold" else today()
+    return _amount_fields(part.sold_cents, part.sold_currency, part.sold_rate, home) | {"sold_on": day.isoformat()}
 
 
 def take_out_fields(part: Part, home: str) -> dict[str, str]:
@@ -105,6 +106,17 @@ def read_take_out(
     return price, day, typed.errors
 
 
+def read_part_sale(form: Mapping[str, str], home: str, part: Part) -> tuple[dict, date | None, dict]:
+    """The price and the date of the sale of this part, and the messages."""
+    typed = Typed(form)
+    price = _read_price(typed, home, needed=True)
+    day = typed.day("sold_on", "Type the date you sold it.")
+    last = part.moves[-1] if part.moves else None
+    if day and last and day < last.taken_on:
+        typed.errors.setdefault("sold_on", f"This is before the date you took it out of {last.device.name}.")
+    return price, day, typed.errors
+
+
 def read_lost(form: Mapping[str, str], part: Part) -> tuple[dict | None, dict]:
     """What did not come back of the price of an order, or None if everything did. It keeps currency and rate."""
     typed = Typed(form)
@@ -113,6 +125,15 @@ def read_lost(form: Mapping[str, str], part: Part) -> tuple[dict | None, dict]:
         typed.errors["lost"] = f"You paid {money_text(paid, part.currency or '')}, so it cannot be more."
     lost = {"price_cents": cents, "currency": part.currency, "rate": part.rate} if cents else None
     return lost, typed.errors
+
+
+def _amount_fields(cents: int | None, currency: str | None, rate: int | None, home: str) -> dict[str, str]:
+    return {
+        "price": "" if cents is None else money_text(cents),
+        "currency": currency or home,
+        "rate": rate_text(rate) if rate else "",
+        "rate_for": currency or "",
+    }
 
 
 def _read_place(typed: Typed, form: Mapping[str, str]) -> dict:

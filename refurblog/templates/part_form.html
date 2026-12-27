@@ -39,6 +39,10 @@
   {% endwith %}
   {% if payer and payer.sold_on %}
   <p>This price counts in the profit of {{ payer | device_name }} in {{ payer.sold_on | month_text }}.</p>
+  {% elif part and part.state == "sold" and not part.moves %}
+  <p>This price counts in the profit of {{ part.name }} in {{ part.state_on | month_text }}.</p>
+  {% elif loss %}
+  <p>This price counts as a loss in {{ part.state_on | month_text }}.</p>
   {% endif %}
   {% else %}
   <p>It came with the device, so it has no price of its own.</p>

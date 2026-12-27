@@ -44,6 +44,8 @@ from refurblog.sums import (
     lot_sums,
     months,
     part_list,
+    part_profit,
+    part_sold_for,
     part_values,
     pile_left,
     pile_of,
@@ -515,6 +517,47 @@ def test_months_with_everything(db):
     assert (month.profit, month.general_total, month.lost_total, month.left) == (9000, 700, 200, 8100)
 
 
+def test_undone_sale_puts_every_sum_back(db):
+    lot = example(db)
+    acer, dell = find(lot, "Acer"), find(lot, "Dell")
+    ssd, ram = inside(db, acer), bought(db, None, 2000, "in_stock", "RAM")
+    take(db, ssd, 1500)
+    sell(db, lot, {"Dell": 12000})
+
+    def every_sum():
+        parts, devices = every_part(db), every_device(db)
+        return (
+            numbers(db), all_months(db), lot_sums(lot, "EUR"), stock(db), device_sums(devices, "EUR"),
+            [without_part(part, "EUR") for part in parts], [part_values(part, "EUR") for part in parts],
+        )
+
+    before = every_sum()
+    for part, worth in ((ssd, 1500), (ram, 2000)):
+        move_on(db, part, sell_part, price(123_456, "MKD"))
+        assert part_sold_for(part, "EUR") == 2007 and part_profit(part, "EUR") == 2007 - worth
+        assert every_sum() != before
+        move_on(db, part, undo_part_sale)
+        assert every_sum() == before
+    assert sums_of(dell).profit == 8500
+
+
+def test_changed_sale_is_in_one_month_only(db):
+    ram = bought(db, None, 2000, "in_stock", "RAM")
+    for cents, day in ((2500, DAY), (3000, DAY), (3000, date(2026, 11, 30)), (4000, date(2027, 1, 1))):
+        move_on(db, ram, sell_part, price(cents), day=day)
+        [month] = all_months(db)
+        assert (month.first, month.parts, month.profit) == (day.replace(day=1), ((ram, cents - 2000),), cents - 2000)
+        assert numbers(db, today=day).profit == cents - 2000 and numbers(db, today=date(2026, 10, 1)).profit == 0
+
+
+def test_tied_up_in_devices(db):
+    [dell] = laptops(db, "Dell")
+    bought(db, None, 2000, "in_stock")
+    assert (numbers(db).tied_up, numbers(db).in_devices, numbers(db).stock) == (5500, 3500, 2000)
+    take(db, inside(db, dell), 4000)
+    assert (numbers(db).tied_up, numbers(db).in_devices, numbers(db).stock) == (5500, -500, 6000)
+
+
 def test_stock_is_tied_up(db):
     [dell] = laptops(db, "Dell")
     kept = [bought(db, None, 100, "in_stock"), bought(db, None, 200, "ordered")]
@@ -786,7 +829,7 @@ class History:
         possible = {
             "to_order": [lambda: order_part(db, part.id, self.price(), DAY, seen)],
             "ordered": [arrive, arrive, cancel],
-            "arrived": [put_it_in, put_it_in, put_it_in, sell_it, throw_it_away, cancel],
+            "arrived": [put_it_in, put_it_in, put_it_in, throw_it_away, cancel],
             "in_stock": [put_it_in, put_it_in, put_it_in, put_it_in, sell_it, throw_it_away],
             "installed": [take_it_out] * 6 + [throw_it_away],
             "sold": [lambda: undo_part_sale(db, part.id, DAY, seen)],

@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% set device = part.device %}
+{% block title %}Throw away {{ part.name }}{% endblock %}
+{% block content %}
+{% if notice %}
+<p class="notice">{{ notice }} Check it again.</p>
+{% endif %}
+{% if device and device.sold_on %}
+<section class="card form">
+  <h1>Throw away {{ part.name }}</h1>
+  <p>{{ device.name }} is sold. Undo its sale first.</p>
+  <a class="button" href="{{ url_for('devices.show', device_id=device.id) }}">Open device</a>
+</section>
+{% else %}
+<form class="card form" method="post" action="{{ request.path }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="seen" value="{{ part | part_state }}">
+  <input type="hidden" name="month" value="{{ month }}">
+  <h1>Throw away {{ part.name }}?</h1>
+  <p>{{ who_pays | join(" ") }}</p>
+  <p>This cannot be undone.</p>
+  <button class="button">Throw away</button>
+  <a class="button quiet" href="{{ url_for('parts.show', part_id=part.id) }}">Keep it</a>
+</form>
+{% endif %}
+{% endblock %}

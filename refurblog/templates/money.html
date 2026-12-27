@@ -11,12 +11,20 @@
     <section class="card month">
       <h2>{{ month.first | month_text }}</h2>
       <p class="amount-line"><span>Profit</span><strong>{{ month.profit | signed_text(currency) }}</strong></p>
-      {% if month.sold %}
+      {% if month.sold or month.parts %}
       <ul class="costs">
         {% for device, profit in month.sold %}
         <li>
           <a href="{{ url_for('devices.show', device_id=device.id) }}">
             <span class="what">{{ device | device_name }}</span>
+            <strong>{{ profit | signed_text }}</strong>
+          </a>
+        </li>
+        {% endfor %}
+        {% for part, profit in month.parts %}
+        <li>
+          <a href="{{ url_for('parts.show', part_id=part.id) }}">
+            <span class="what">{{ part.name }}, part</span>
             <strong>{{ profit | signed_text }}</strong>
           </a>
         </li>
@@ -35,6 +43,21 @@
         </li>
         {% endfor %}
       </ul>
+      {% endif %}
+      {% if month.lost %}
+      <p class="amount-line"><span>Thrown away parts</span><strong>{{ (-month.lost_total) | signed_text(currency) }}</strong></p>
+      <ul class="costs">
+        {% for part, cents in month.lost %}
+        <li>
+          <a href="{{ url_for('parts.show', part_id=part.id) }}">
+            <span class="what">{{ part.name }}</span>
+            <strong>{{ cents | money_text }}</strong>
+          </a>
+        </li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+      {% if month.general or month.lost %}
       <p class="amount-line left"><span>Left</span><strong>{{ month.left | signed_text(currency) }}</strong></p>
       {% endif %}
     </section>
@@ -47,10 +70,15 @@
     <p class="total"><span>Tied up</span><strong>{{ numbers.tied_up_shown | money_text(currency) }}</strong></p>
     {% if numbers.tied_up | below_zero %}
     <p class="hint">Your parts brought in {{ numbers.tied_up | below_zero | money_text(currency) }} more than your devices cost.</p>
+    {% elif numbers.stock %}
+    <p class="hint">{{ numbers.in_devices_shown | money_text }} in devices, {{ numbers.stock | money_text }} in parts</p>
+    {% if numbers.in_devices | below_zero %}
+    <p class="hint">The parts you took out were worth {{ numbers.in_devices | below_zero | money_text(currency) }} more than {{ "you spent on your devices so far" if numbers.without_price else "your devices cost" }}.</p>
+    {% endif %}
     {% endif %}
     <p class="hint">{{ numbers.unsold or "No" }} unsold device{{ "s" if numbers.unsold != 1 }}
       {%- if numbers.without_price %}, {{ numbers.without_price }} without a price{% endif %}</p>
-    {% if unsold %}
+    {% if unsold or numbers.stock %}
     <ul class="costs">
       {% for device in unsold %}
       {% set own = sums[device.id] %}
@@ -64,6 +92,14 @@
         </a>
       </li>
       {% endfor %}
+      {% if numbers.stock %}
+      <li>
+        <a href="{{ url_for('parts.show_all') }}">
+          <span class="what">Parts in stock{{ " or on the way" if on_the_way }}</span>
+          <strong>{{ numbers.stock | money_text }}</strong>
+        </a>
+      </li>
+      {% endif %}
     </ul>
     {% endif %}
   </section>

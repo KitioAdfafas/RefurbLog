@@ -169,9 +169,19 @@ class Numbers:
     planned_unknown: int  # parts to order without a price
 
     @property
+    def in_devices(self) -> int:
+        """The rest of `tied_up`. Below 0 if the parts that were taken out were worth more than all of it."""
+        return self.tied_up - self.stock
+
+    @property
     def tied_up_shown(self) -> int:
         """Nobody can have less than nothing tied up, also if the parts brought in more than everything cost."""
         return max(self.tied_up, 0)
+
+    @property
+    def in_devices_shown(self) -> int:
+        """The same for the devices alone."""
+        return max(self.in_devices, 0)
 
 
 @dataclass(frozen=True)
@@ -353,7 +363,7 @@ def lot_sums(lot: Lot, home: str) -> LotSums:
         parts=parts_in,
         got_back=sum(device.sold_for for device in sold) + parts_back,
         parts_back=parts_back,
-        profit=sum(device.profit for device in sold) + sum(_part_profit(part, home) for part in sold_parts),
+        profit=sum(device.profit for device in sold) + sum(part_profit(part, home) for part in sold_parts),
         sold=len(sold),
         sold_parts=len(sold_parts),
     )
@@ -377,16 +387,18 @@ def _across(part: Part, lot: Lot, home: str) -> tuple[int, int]:
                 went += cents
             was_in = is_in
     if was_in and part.state == "sold":
-        went += _part_sold_for(part, home)
+        went += part_sold_for(part, home)
     return came, went
 
 
-def _part_sold_for(part: Part, home: str) -> int:
+def part_sold_for(part: Part, home: str) -> int:
+    """What a sold part brought in."""
     return to_home(part.sold_cents, part.sold_currency, part.sold_rate, home)
 
 
-def _part_profit(part: Part, home: str) -> int:
-    return _part_sold_for(part, home) - part_values(part, home)[-1]
+def part_profit(part: Part, home: str) -> int:
+    """What a sold part earned: its sale price minus what it was worth."""
+    return part_sold_for(part, home) - part_values(part, home)[-1]
 
 
 def stock_of(parts: Iterable[Part], home: str) -> tuple[tuple[Part, int], ...]:
@@ -438,7 +450,7 @@ def months(
             first,
             tuple((device, sums[device.id].profit) for device in sold if _month(device.sold_on) == first),
             tuple((cost, cost_home(cost, home)) for cost in general if _month(cost.spent_on) == first),
-            tuple((part, _part_profit(part, home)) for part in sold_parts if _month(part.state_on) == first),
+            tuple((part, part_profit(part, home)) for part in sold_parts if _month(part.state_on) == first),
             tuple((part, _worth([part], home)) for part in lost if _month(part.state_on) == first),
         )
         for first in sorted(firsts, reverse=True)
@@ -460,7 +472,7 @@ def four_numbers(devices: Iterable[Device], home: str, today: date, parts: Itera
         without_price=sum(not sums[device.id].has_price for device in unsold),
         tied_up=sum(sums[device.id].cost for device in unsold) + stock,
         stock=stock,
-        profit=sum(sums[device.id].profit for device in sold) + sum(_part_profit(part, home) for part in sold_parts),
+        profit=sum(sums[device.id].profit for device in sold) + sum(part_profit(part, home) for part in sold_parts),
         sold=len(sold),
         sold_parts=len(sold_parts),
         to_order=len(to_order),

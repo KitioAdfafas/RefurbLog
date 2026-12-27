@@ -1,6 +1,7 @@
-"""The shopping list and the stock, and the pages to add, order, move, change and delete a part."""
+"""The shopping list and the stock, and the pages to add, order, move, sell, throw away, change and delete a part."""
 
 from collections.abc import Callable
+from datetime import date
 from functools import partial
 
 from flask import Blueprint, Flask, Response, abort, redirect, render_template, request, url_for
@@ -11,7 +12,7 @@ from refurblog.device_store import PartDoesNotFit, every_device, every_part, tod
 from refurblog.device_text import kind_text, month_text, part_name, pile_text, site_name
 from refurblog.lot_form import read_id
 from refurblog.models import HEALTHS, NOT_IN_YET, PART_KINDS, PART_STATES, Device, Part, PartMove
-from refurblog.money import money_text
+from refurblog.money import gain_text, money_text
 from refurblog.once import form_key, new_key
 from refurblog.part_form import (
     WHERE,
@@ -21,8 +22,10 @@ from refurblog.part_form import (
     price_fields,
     read_lost,
     read_part,
+    read_part_sale,
     read_price,
     read_take_out,
+    sale_fields,
     take_out_fields,
 )
 from refurblog.part_store import (
@@ -32,13 +35,27 @@ from refurblog.part_store import (
     change_move,
     change_part,
     delete_part,
+    keeps_cost,
     order_part,
     part_arrived,
     part_state,
     put_in,
+    sell_part,
     take_out,
+    throw_away,
+    undo_part_sale,
 )
-from refurblog.sums import below_zero, part_list, part_values, pile_left, pile_of, stock_of, without_part
+from refurblog.sums import (
+    below_zero,
+    part_list,
+    part_profit,
+    part_sold_for,
+    part_values,
+    pile_left,
+    pile_of,
+    stock_of,
+    without_part,
+)
 
 parts = Blueprint("parts", __name__, url_prefix="/parts")
 
@@ -50,7 +67,7 @@ MOVE = "/<int(max=9223372036854775807):move_id>"
 
 FORMS = (
     "parts.add", "parts.edit", "parts.order", "parts.cancel", "parts.put_into", "parts.take_out_of",
-    "moves.change_price",
+    "parts.sell", "moves.change_price",
 )
 NO_PLACE = "It cannot go into this device now. Pick another one."
 
@@ -219,6 +236,49 @@ def take_out_of(part_id: int):
     return _not_saved(_take_out_page, part_id, errors)
 
 
+@parts.route(PART + "/sale", methods=["GET", "POST"])
+def sell(part_id: int):
+    """Sell a part from stock, or change its sale. For one with a device, the page says what comes first."""
+    part = _part_or_404(part_id)
+    if request.method != "POST":
+        if part.state not in ("arrived", "in_stock", "installed", "sold"):
+            return _show(part_id)
+        return _sale_page(part, sale_fields(part, home_currency()), {})
+    price, day, errors = read_part_sale(request.form, home_currency(), part)
+    if not errors and _done(sell_part, part_id, price, day):
+        return _show(part_id)
+    return _not_saved(_sale_page, part_id, errors)
+
+
+@parts.route(PART + "/sale/undo", methods=["GET", "POST"])
+def undo_sale(part_id: int):
+    """Ask first, then take the sale back. The part is in stock again."""
+    part = _part_or_404(part_id)
+    if request.method != "POST":
+        return _undo_page(part) if part.state == "sold" else _show(part_id)
+    if _done(undo_part_sale, part_id, today()):
+        return _show(part_id)
+    # The page then shows the sale as it is now, to decide again.
+    return _undo_page(_part_or_404(part_id), changed=True), 409
+
+
+@parts.route(PART + "/throw-away", methods=["GET", "POST"])
+def throw(part_id: int):
+    """Say who has the cost then, and throw the part away after a yes."""
+    part, day = _part_or_404(part_id), today()
+    if request.method != "POST":
+        if part.state not in ("arrived", "in_stock", "installed"):
+            return _show(part_id)
+        return _throw_away_page(part, day)
+    # A loss counts in the month that the page named, so a page from last month asks again.
+    new_month = keeps_cost(part) is None and request.form.get("month") != month_text(day)
+    if not new_month and _done(throw_away, part_id, day):
+        return _show(part_id)
+    part = _part_or_404(part_id)
+    why = "A new month has begun." if new_month and _is_as_seen(part) else "This part was changed in the meantime."
+    return _throw_away_page(part, day, why), 409
+
+
 @moves.route(MOVE + "/edit", methods=["GET", "POST"])
 def change_price(move_id: int):
     """Change what a part was worth when it was taken out."""
@@ -346,6 +406,26 @@ def _what_changes(part: Part, home: str) -> list[str]:
     lost = _loss(part, home)
     if lost:
         sentences.append(f"Its loss of {money_text(lost, home)} leaves {month_text(part.state_on)}.")
+    if part.state == "sold":
+        gain = gain_text(part_profit(part, home), home)
+        sentences.append(f"Its sale and the {gain} leave {month_text(part.state_on)}.")
+    return sentences
+
+
+def _who_pays(part: Part, day: date, home: str) -> list[str]:
+    """Who has the cost of this part if it is thrown away on this day."""
+    device, cents = keeps_cost(part), part_values(part, home)[-1]
+    if device is None:
+        return [f"This is a loss of {money_text(cents, home)} in {month_text(day)}." if cents
+                else "It was free, so nothing is lost."]
+    if not cents:
+        return [f"The cost of {device.name} stays the same."]
+    if part.device:
+        return [f"{device.name} keeps its cost of {money_text(cents, home)}."]
+    sentences = [f"Its {money_text(cents, home)} go back to {device.name}."]
+    if device.sold_on is not None:
+        month = month_text(device.sold_on)
+        sentences.append(f"The profit of {device.name} in {month} gets {money_text(cents, home)} lower.")
     return sentences
 
 
@@ -356,7 +436,7 @@ def _loss(part: Part, home: str) -> int:
 
 def _typed() -> dict[str, str]:
     """What was typed in each field, to show it again after a mistake."""
-    return {name: request.form.get(name, "") for name in (*new_part(home_currency()), "lost", "taken_on")}
+    return {name: request.form.get(name, "") for name in (*new_part(home_currency()), "lost", "taken_on", "sold_on")}
 
 
 def _seen(part: Part) -> str:
@@ -372,6 +452,8 @@ def _part_page(part: Part, changed: bool = False) -> str:
         home=home,
         values=part_values(part, home),
         loss=_loss(part, home),
+        sold_for=part_sold_for(part, home) if part.state == "sold" else None,
+        profit=part_profit(part, home) if part.state == "sold" else None,
         seen=part_state(part),
         changed=changed,
         other_specs=_other_specs(part, request.args.get("moved")),
@@ -396,6 +478,7 @@ def _form_page(part: Part | None, typed: dict, errors: dict, changed: bool = Fal
         has_price=can_have_price(part),
         # What was paid counts in the first device it was for.
         payer=part.moves[0].device if part.moves else part.device,
+        loss=_loss(part, home_currency()),
         seen=_seen(part),
         changed=changed,
         typed=typed,
@@ -462,6 +545,49 @@ def _take_out_page(part: Part, typed: dict, errors: dict, changed: bool = False)
     )
 
 
+def _sale_page(part: Part, typed: dict, errors: dict, changed: bool = False) -> str:
+    if part.state not in ("arrived", "in_stock", "installed", "sold"):
+        return _part_page(part, changed=True)
+    home = home_currency()
+    return render_template(
+        "part_sale.html",
+        part=part,
+        home=home,
+        worth=part_values(part, home)[-1],
+        seen=_seen(part),
+        changed=changed,
+        typed=typed,
+        errors=errors,
+    )
+
+
+def _undo_page(part: Part, changed: bool = False) -> str:
+    if part.state != "sold":
+        return _part_page(part, changed=True)
+    home = home_currency()
+    return render_template(
+        "part_sale_undo.html",
+        part=part,
+        home=home,
+        sold_for=part_sold_for(part, home),
+        profit=part_profit(part, home),
+        changed=changed,
+    )
+
+
+def _throw_away_page(part: Part, day: date, notice: str = "") -> str:
+    """The question if this part is thrown away. `notice` says why it is asked again."""
+    if part.state not in ("arrived", "in_stock", "installed"):
+        return _part_page(part, changed=True)
+    return render_template(
+        "part_throw_away.html",
+        part=part,
+        who_pays=_who_pays(part, day, home_currency()),
+        month=month_text(day),
+        notice=notice,
+    )
+
+
 def _move_of(part: Part, move_id: int) -> PartMove:
     return next(move for move in part.moves if move.id == move_id)
 
@@ -469,13 +595,16 @@ def _move_of(part: Part, move_id: int) -> PartMove:
 def _move_page(move_id: int, part: Part, typed: dict, errors: dict, changed: bool = False) -> str:
     move = _move_of(part, move_id)
     stops = [*(move.device for move in part.moves), part.device]
-    # It came off one device and went to the next stop, so it counts for both.
-    devices = dict.fromkeys((move.device, stops[part.moves.index(move) + 1]))
+    # It came off one device and went to the next stop, so it counts for both. Back in the same one, for neither.
+    devices = [move.device, stops[part.moves.index(move) + 1]]
+    if devices[0] is devices[1]:
+        devices = []
     return render_template(
         "part_move.html",
         part=part,
         move=move,
         sold=[device for device in devices if device and device.sold_on],
+        part_is_sold=part.state == "sold" and move is part.moves[-1],
         seen=_seen(part),
         changed=changed,
         typed=typed,
