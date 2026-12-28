@@ -18,6 +18,7 @@
     if (form.note && !isUnsaved(form)) return; // It was sent twice, and one of them arrived.
     say(text);
     if (form.note) form.querySelector(".saved").innerHTML = '<p class="error">Not saved. Press Enter to try again.</p>';
+    else form.reset(); // So that the same photos can be chosen again.
   }
 
   // The server has this text of a note now, but the field can have a newer one.
@@ -55,9 +56,7 @@
 
   // These answers are the page with a message in the part that HTMX replaces. It would throw them away.
   document.addEventListener("htmx:beforeSwap", ({ detail }) => {
-    if (![413, 422].includes(detail.xhr.status)) return;
-    detail.shouldSwap = true;
-    detail.isError = false;
+    if ([413, 422].includes(detail.xhr.status)) Object.assign(detail, { shouldSwap: true, isError: false });
   });
 
   // What is being typed is not saved yet, so the word Saved goes away.

@@ -68,6 +68,8 @@ def check_login():
     settings = get_settings()
     # A new password changes the key, which logs out every phone and PC.
     g.logged_in = settings is not None and session.get("login_key") == settings.login_key
+    # Nobody else can save while a read is open, and a large upload can take minutes to arrive.
+    get_db().rollback()
     # An unknown address has no endpoint and shows its own error page.
     if request.endpoint is None:
         return None
@@ -139,6 +141,8 @@ def login_page():
     if wait := limiter.start_try(guesser):
         error = f"Too many wrong passwords. Try again in {in_words(wait)}."
         return render_template("login.html", target=target, error=error), 429
+    # A photo may be shrunk right now, and then the password waits. Nobody could save with a read open that long.
+    get_db().rollback()
     if not is_password(settings, request.form.get("password", "")):
         error = "That password is not right."
         return render_template("login.html", target=target, error=error), 422

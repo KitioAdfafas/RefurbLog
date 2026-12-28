@@ -810,6 +810,151 @@ dd {
   fill: var(--blue);
 }
 
+/* The photos of a device, all as squares of the same size. */
+.photos {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  scroll-margin-top: 12px;
+}
+
+.photos ul {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.photos li a {
+  display: block;
+  border-radius: 8px;
+}
+
+/* A photo that is still loading, or whose file is missing, has a color and shows its text. */
+.photos img, .photo-page img {
+  display: block;
+  border-radius: 8px;
+  background: var(--page);
+  color: var(--quiet);
+  font-size: 14px;
+}
+
+.photos img {
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+}
+
+.photos form {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.photos label {
+  position: relative;
+  flex: 1;
+  white-space: nowrap;
+}
+
+.photos label:has(:focus-visible) {
+  outline: 3px solid var(--amber);
+  outline-offset: 2px;
+}
+
+/* The label is the button. Without JavaScript the field has to show what was chosen, so it stays as it is. */
+@media (scripting: enabled) {
+  .photos input {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
+@media (scripting: none) {
+  .photos label {
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    min-width: 0;
+    padding: 10px 12px;
+  }
+
+  .photos input {
+    min-width: 0;
+    max-width: 100%;
+    font: inherit;
+  }
+}
+
+/* Only phones and tablets have a camera for this. */
+@media not (pointer: coarse) {
+  .photos .touch-only {
+    display: none;
+  }
+}
+
+/* While the photos are being saved, this takes the place of the buttons. */
+.photos .saving {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  align-items: center;
+  pointer-events: none;
+}
+
+.photos .saving span {
+  display: none;
+}
+
+.photos .htmx-request label {
+  visibility: hidden;
+}
+
+.photos .htmx-request .saving span {
+  display: block;
+}
+
+/* One photo on a page of its own. */
+.photo-page {
+  gap: 16px;
+  max-width: 720px;
+}
+
+.photo-page img {
+  justify-self: center;
+  max-width: 100%;
+  max-height: 75vh;
+}
+
+.photo-buttons {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.photo-buttons > * {
+  grid-column: 1 / -1;
+}
+
+.photo-buttons form .button {
+  width: 100%;
+}
+
+/* Each one keeps its side, so that several taps go through all photos. */
+.photo-buttons > a[rel="prev"] {
+  grid-column: 1;
+}
+
+.photo-buttons > a[rel="next"] {
+  grid-area: 1 / 2;
+}
+
 /* The checkmarks and the test checklist. A tap may not move anything, so that the next one hits its button.
    That is why the date and the word Saved are in places that are always free. */
 .checks {
@@ -956,7 +1101,7 @@ html:has(.trouble:not([hidden])) {
     max-width: 1040px;
   }
 
-  .device > dl, .device > .button, .device > .device-parts, .device > .checks {
+  .device > dl, .device > .button, .device > .device-parts, .device > .photos, .device > .checks {
     grid-column: 1 / -1;
   }
 
@@ -977,6 +1122,32 @@ html:has(.trouble:not([hidden])) {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     column-gap: 32px;
+  }
+
+  /* The button is beside the title. */
+  .photos {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+  }
+
+  .photos > * {
+    grid-column: 1 / -1;
+  }
+
+  .photos > h2 {
+    grid-area: 1 / 1;
+  }
+
+  .photos > form {
+    grid-area: 1 / 2;
+  }
+
+  .photos ul {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+
+  .photo-page {
+    max-width: 1040px;
   }
 
   /* Every item is one line: its name, the three buttons, and the note with the date behind it. */

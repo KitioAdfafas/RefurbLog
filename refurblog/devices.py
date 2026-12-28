@@ -1,5 +1,7 @@
 """The pages to add, show, change and delete a device."""
 
+from collections.abc import Sequence
+
 from flask import Blueprint, Flask, Response, abort, redirect, render_template, request, url_for
 
 from refurblog import device_text
@@ -68,8 +70,7 @@ def add():
 @devices.get(DEVICE)
 def show(device_id: int):
     """Everything about one device."""
-    device = _device_or_404(device_id)
-    return _device_page(device, fields_of(device, home_currency()), {})
+    return device_page(_device_or_404(device_id))
 
 
 @devices.route(DEVICE + "/edit", methods=["GET", "POST"])
@@ -103,7 +104,7 @@ def status(device_id: int):
     if errors:
         # A status that does not exist cannot be shown in the box, so it shows the saved one.
         typed = _typed() | {"status": values["status"] or device.status}
-        return _device_page(device, typed, errors), 422
+        return device_page(device, typed, errors), 422
     return _change(device_id, values)
 
 
@@ -172,8 +173,24 @@ def _sums(device: Device) -> DeviceSums:
     return device_sums([device], home_currency())[device.id]
 
 
-def _device_page(device: Device, typed: dict, errors: dict) -> str:
-    return render_template("device.html", device=device, sums=_sums(device), typed=typed, errors=errors)
+def device_page(
+    device: Device,
+    typed: dict | None = None,
+    errors: dict | None = None,
+    changed: bool = False,
+    photo_problems: Sequence[str] = (),
+) -> str:
+    """Everything about one device. What was typed is shown in place of what is saved."""
+    return render_template(
+        "device.html",
+        device=device,
+        sums=_sums(device),
+        typed=fields_of(device, home_currency()) | (typed or {}),
+        errors=errors or {},
+        changed=changed,
+        photo_problems=photo_problems,
+        once=new_key(),
+    )
 
 
 def _for_parts_page(device: Device, changed: bool = False) -> str:

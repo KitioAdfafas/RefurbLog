@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% set name = photo.device | device_name %}
+{% block title %}Photo {{ number }} of {{ name }}{% endblock %}
+{% block content %}
+<section class="card photo-page">
+  <div>
+    <h1>{{ name }}</h1>
+    <p>Photo {{ number }} of {{ count }}</p>
+  </div>
+  <img src="{{ url_for('photos.file', photo_id=photo.id) }}" alt="Photo {{ number }} of {{ name }}">
+  <div class="photo-buttons">
+    {% if before %}
+    <a class="button quiet" rel="prev" href="{{ url_for('photos.show', photo_id=before.id) }}">Previous</a>
+    {% endif %}
+    {% if after %}
+    <a class="button quiet" rel="next" href="{{ url_for('photos.show', photo_id=after.id) }}">Next</a>
+    {% endif %}
+    {% if before %}
+    <form method="post" action="{{ url_for('photos.first', photo_id=photo.id) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button class="button quiet">Make it the first</button>
+    </form>
+    {% endif %}
+    <a class="button quiet" href="{{ url_for('photos.delete', photo_id=photo.id) }}">Delete</a>
+    <a class="button quiet" href="{{ url_for('devices.show', device_id=photo.device_id, _anchor='photos') }}">Back to the device</a>
+  </div>
+</section>
+{% endblock %}

@@ -7,7 +7,7 @@ from flask import Flask
 
 from refurblog.checks import init_checks
 from refurblog.costs import init_costs
-from refurblog.database import init_database
+from refurblog.database import get_db, init_database
 from refurblog.devices import init_devices
 from refurblog.login import init_login
 from refurblog.lots import init_lots
@@ -15,6 +15,8 @@ from refurblog.money_page import init_money_page
 from refurblog.pages import init_pages
 from refurblog.parts import init_parts
 from refurblog.photo_files import init_photo_files
+from refurblog.photo_store import finish_deletes
+from refurblog.photos import init_photos
 from refurblog.problems import StartProblem, stopped_app
 from refurblog.sales import init_sales
 from refurblog.storage import load_secret_key, open_data_dir
@@ -48,9 +50,12 @@ def create_app(data_dir: Path | None = None) -> Flask:
     init_costs(app)
     init_parts(app)
     init_checks(app)
+    init_photos(app)
     init_money_page(app)
     init_sales(app)
     init_login(app)
+    with app.app_context():
+        finish_deletes(get_db())
     return app
 
 

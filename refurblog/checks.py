@@ -3,14 +3,12 @@
 from collections.abc import Callable
 from threading import Lock
 
-from flask import Blueprint, Flask, abort, redirect, render_template, request, url_for
+from flask import Blueprint, Flask, abort, redirect, request, url_for
 
 from refurblog.check_store import CheckDoesNotFit, set_mark, set_note, set_result
-from refurblog.database import get_db, home_currency
-from refurblog.device_form import fields_of
-from refurblog.devices import DEVICE
+from refurblog.database import get_db
+from refurblog.devices import DEVICE, device_page
 from refurblog.models import CHECKS, MARKS, RESULTS, Check, Device
-from refurblog.sums import device_sums
 from refurblog.typed import Typed
 
 checks = Blueprint("checks", __name__, url_prefix="/devices")
@@ -86,7 +84,7 @@ def _save(save: Callable[..., bool], device_id: int, item: str, value: str | boo
         with saving:
             found = save(db, device_id, item, value)
     except CheckDoesNotFit:
-        return _device_page(_device_or_404(device_id), changed=True), 409
+        return device_page(_device_or_404(device_id), changed=True), 409
     if not found:
         abort(404)
     return redirect(url_for("devices.show", device_id=device_id, _anchor=place))
@@ -96,22 +94,10 @@ def _refuse(device_id: int, item: str, field: str, message: str):
     """The device page with what was typed and this message, unless the item is not on its list any more."""
     device = _device_or_404(device_id)
     if item not in CHECKS[device.type]:
-        return _device_page(device, changed=True), 409
+        return device_page(device, changed=True), 409
     name = f"{field}-{item}"
-    return _device_page(device, {name: request.form.get(field, "")}, {name: message}), 422
+    return device_page(device, {name: request.form.get(field, "")}, {name: message}), 422
 
 
 def _device_or_404(device_id: int) -> Device:
     return get_db().get(Device, device_id) or abort(404)
-
-
-def _device_page(device: Device, typed: dict | None = None, errors: dict | None = None, changed: bool = False) -> str:
-    home = home_currency()
-    return render_template(
-        "device.html",
-        device=device,
-        sums=device_sums([device], home)[device.id],
-        typed=fields_of(device, home) | (typed or {}),
-        errors=errors or {},
-        changed=changed,
-    )

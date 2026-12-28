@@ -50,6 +50,10 @@
   {% set one = device.parts | length == 1 %}
   <p>Its {{ "part" if one else "parts" }}{% if sums.part_costs %} for {{ sums.part_costs | money_text(home_currency()) }}{% endif %} {{ "is" if one else "are" }} deleted too: {{ device.parts | map("part_name") | join(", ") }}.</p>
   {% endif %}
+  {% if device.photos %}
+  {% set count = device.photos | length %}
+  <p>Its {{ "photo is" if count == 1 else count ~ " photos are" }} deleted too.</p>
+  {% endif %}
   {% if device.checks %}
   <p>Its test results are deleted too.</p>
   {% endif %}

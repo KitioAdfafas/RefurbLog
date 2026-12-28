@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}Delete a photo of {{ photo.device | device_name }}{% endblock %}
+{% block content %}
+<form class="card form photo-page" method="post" action="{{ url_for('photos.delete', photo_id=photo.id) }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="device" value="{{ photo.device_id }}">
+  <h1>Delete this photo?</h1>
+  <img src="{{ url_for('photos.file', photo_id=photo.id) }}" alt="The photo of {{ photo.device | device_name }} that would be deleted">
+  <p>This cannot be undone.</p>
+  <button class="button">Delete for good</button>
+  <a class="button quiet" href="{{ url_for('photos.show', photo_id=photo.id) }}">Keep it</a>
+</form>
+{% endblock %}

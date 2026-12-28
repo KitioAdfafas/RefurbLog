@@ -406,6 +406,7 @@ def test_one_tap_replaces_only_its_own_part(owner):
     ids = re.findall(r'\sid="([^"]+)"', page)
     assert len(ids) == len(set(ids))
     forms = [dict(re.findall(r'([\w-]+)="([^"]*)"', form)) for form in re.findall(r"<form ([^>]*hx-post[^>]*)>", page)]
+    forms = [form for form in forms if form["action"] != "/devices/1/photos"]  # test_photos.py looks at that one.
     assert len(forms) == 3 + 13 + 13
     for form in forms:
         # Of two quick taps, and of two quick changes of a note, only the last one counts.
@@ -432,8 +433,8 @@ def test_no_answer_for_ten_seconds_counts_as_not_saved(owner):
     page = show(owner).text
     sections = re.findall(r"""<section class="checks" hx-request='([^']*)'>(.*?)</section>""", page, re.S)
     assert [json.loads(limit) for limit, _ in sections] == [{"timeout": 10_000}] * 2
-    # Every form that HTMX sends is in one of them.
-    assert sum(text.count("hx-post") for _, text in sections) == page.count("hx-post") == 3 + 13 + 13
+    # Every form that HTMX sends is in one of them, but not the one for photos. A large upload can take longer.
+    assert sum(text.count("hx-post") for _, text in sections) == page.count("hx-post") - 1 == 3 + 13 + 13
     assert page.count("timeout") == 2 and "htmx:timeout" in owner.get("/static/app.js").text
 
 

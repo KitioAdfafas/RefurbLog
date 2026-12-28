@@ -4,10 +4,15 @@ import secrets
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
+from tempfile import TemporaryFile
+from typing import BinaryIO
 
-from flask import Flask, current_app
+from flask import Flask, Request, current_app
 
 from refurblog.private_file import write_private
+
+# The name of a file starts with this while its photo is being deleted.
+DELETED = ".deleted-"
 
 
 def init_photo_files(app: Flask, folder: Path) -> None:
@@ -21,6 +26,16 @@ def photo_dir() -> Path:
     After an older database was put back, those would be the newer photos.
     """
     return current_app.extensions["refurblog_photos"]
+
+
+class UploadRequest(Request):
+    """Keeps uploads in files without a name, so that they are gone afterwards, also after a power cut.
+
+    They are on the disk of the photos. The normal place for such files is in memory on many systems.
+    """
+
+    def _get_file_stream(self, *_args, **_kwargs) -> BinaryIO:
+        return TemporaryFile(dir=photo_dir())
 
 
 def write_photo(jpeg: bytes) -> str:
@@ -44,7 +59,7 @@ def photos_removed(file_names: Iterable[str]) -> Iterator[None]:
     aside = {}
     try:
         for file_name in file_names:
-            file, renamed = photo_dir() / file_name, photo_dir() / f".deleted-{file_name}"
+            file, renamed = photo_dir() / file_name, photo_dir() / f"{DELETED}{file_name}"
             try:
                 file.replace(renamed)
             except FileNotFoundError:

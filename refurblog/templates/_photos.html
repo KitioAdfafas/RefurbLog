@@ -1,0 +1,32 @@
+{# The photos of a device and the buttons to add more. Uses device, photo_problems and once.
+   HTMX sends the photos as soon as they are chosen. While they are being saved, there is nothing to choose. #}
+{% set address = url_for("photos.add", device_id=device.id) %}
+<section class="photos" id="photos">
+  <h2>Photos</h2>
+  {% if device.photos %}
+  <ul>
+    {% for photo in device.photos %}
+    <li><a href="{{ url_for('photos.show', photo_id=photo.id) }}">
+      <img src="{{ url_for('photos.file', photo_id=photo.id) }}" alt="Photo {{ loop.index }} of {{ device | device_name }}" loading="lazy"></a></li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  {% if photo_problems %}
+  <div class="error" role="alert">
+    {% for problem in photo_problems %}
+    <p>{{ problem }}</p>
+    {% endfor %}
+  </div>
+  {% endif %}
+  <form method="post" action="{{ address }}" enctype="multipart/form-data"
+    hx-post="{{ address }}" hx-encoding="multipart/form-data" hx-trigger="change" hx-target="#photos" hx-select="#photos" hx-swap="outerHTML settle:0ms">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="once" value="{{ once }}">
+    <label class="button quiet touch-only">Take photo
+      <input type="file" id="take-photo" name="photos" accept="image/*" capture="environment"></label>
+    <label class="button quiet">Choose photos
+      <input type="file" id="choose-photos" name="photos" accept="image/*" multiple></label>
+    <p class="saving" role="status"><span>Saving photos...</span></p>
+    <noscript><button class="button">Save</button></noscript>
+  </form>
+</section>

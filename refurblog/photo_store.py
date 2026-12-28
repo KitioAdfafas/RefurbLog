@@ -3,12 +3,16 @@
 As in device_store, every function ends the read that is still open and then starts with a write.
 """
 
-from sqlalchemy import func, select
+from pathlib import Path
+
+from flask import current_app
+from sqlalchemy import func, select, update
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from refurblog.device_store import commit_without_files, start_change
-from refurblog.models import Device, Photo
-from refurblog.photo_files import remove_photo, write_photo
+from refurblog.models import Device, Photo, Settings
+from refurblog.photo_files import DELETED, photo_dir, remove_photo, write_photo
 
 
 def add_photo(db: Session, device_id: int, jpeg: bytes, form_key: str) -> bool:
@@ -54,3 +58,34 @@ def delete_photo(db: Session, photo_id: int) -> None:
     db.delete(photo)
     db.flush()
     commit_without_files(db, [file_name])
+
+
+def finish_deletes(db: Session) -> None:
+    """Finish what a power cut interrupted while photos were deleted. Everything that goes wrong is only logged.
+
+    Only files with the mark of a delete are touched. One that the database simply does not know stays as it is,
+    because after an older database was put back, those are the newer photos.
+    """
+    if not any(photo_dir().glob(f"{DELETED}*")):
+        return
+    try:
+        # This changes nothing, but a delete that is still running ends first, and no other one can start.
+        db.execute(update(Settings).values(id=Settings.id))
+        for file in list(photo_dir().glob(f"{DELETED}*")):
+            _finish_delete(db, file)
+    except DBAPIError:
+        current_app.logger.exception("Photos that were being deleted could not be checked.")
+    db.rollback()
+
+
+def _finish_delete(db: Session, file: Path) -> None:
+    old = file.with_name(file.name.removeprefix(DELETED))
+    try:
+        if db.scalar(select(Photo.id).where(Photo.file_name == old.name)) is None:
+            file.unlink(missing_ok=True)
+        elif old.exists():
+            current_app.logger.error("%s was left alone, because there is a photo with its old name.", file)
+        else:
+            file.rename(old)  # The delete was not saved, so the photo comes back.
+    except OSError:
+        current_app.logger.exception("%s could not be removed or renamed.", file)
