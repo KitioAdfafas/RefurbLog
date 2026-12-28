@@ -437,6 +437,38 @@ def test_no_answer_for_ten_seconds_counts_as_not_saved(owner):
     assert page.count("timeout") == 2 and "htmx:timeout" in owner.get("/static/app.js").text
 
 
+def test_note_that_is_sent_while_the_page_is_left(app, owner):
+    """The script sends the fields of the form by itself then. An answer of 200 is what it takes as saved."""
+    add_device(owner)
+    address, from_script = "/devices/1/checks/screen/note", {"HX-Request": "true"}
+    fields = fields_in(show(owner), address).to_dict()
+    assert fields.keys() == {"csrf_token", "note"}
+
+    def leave(client, **changes):
+        data = {name: text for name, text in (fields | changes).items() if text is not None}
+        return client.post(address, data=data, headers=from_script, follow_redirects=True)
+
+    answer = leave(owner, note="Two bright spots")
+    assert answer.status_code == 200 and lines(answer)["Screen"].said == "Saved"
+    assert rows(app) == [("screen", "not_tested", "Two bright spots")]
+    # What is refused is never a 200, also after a logout.
+    assert leave(owner, note="Other", csrf_token=None).status_code == 400
+    assert leave(owner, note="x" * 201).status_code == 422
+    assert leave(app.test_client(), note="Other").status_code == 204
+    assert rows(app) == [("screen", "not_tested", "Two bright spots")]
+    assert leave(owner, note="").status_code == 200 and rows(app) == []
+
+
+def test_script_saves_a_note_when_the_page_is_left(owner):
+    script = owner.get("/static/app.js").text
+    # A page is hidden before it is closed or left. If Back shows it again as it was, it loads itself once more.
+    assert all(f'"{name}"' in script for name in ("visibilitychange", "pageshow"))
+    # But not while it shows a note that was not saved, because the text would be gone.
+    assert 'if (!persisted || document.querySelector(".saved .error")) return;' in script
+    # Without this header, a logout would answer with the login page, and that is a 200 too.
+    assert "keepalive: true" in script and '"HX-Request": "true"' in script
+
+
 def test_script_is_only_on_the_device_page(app, owner):
     add_device(owner)
     script = '<script src="/static/app.js" defer></script>'
@@ -450,7 +482,7 @@ def test_script_is_only_on_the_device_page(app, owner):
 
     answer = owner.get("/static/app.js")
     assert answer.status_code == 200 and answer.mimetype == "text/javascript"
-    assert len(answer.text.splitlines()) < 40
+    assert len(answer.text.splitlines()) <= 65
     assert "This was not saved, because RefurbLog did not answer. Check your connection and try again." in answer.text
     assert "This was not saved. Reload the page and try again." in answer.text
     assert "Not saved. Press Enter to try again." in answer.text
