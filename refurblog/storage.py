@@ -9,6 +9,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
+from refurblog.private_file import write_private
 from refurblog.problems import StartProblem
 
 
@@ -36,7 +37,7 @@ def load_secret_key(data_dir: Path) -> str:
                 key = ""
             if not re.fullmatch("[0-9a-f]{64}", key):
                 key = secrets.token_hex(32)
-                _write_private(key_file, key)
+                write_private(key_file, key.encode())
     except OSError as error:
         raise _no_access(data_dir) from error
     return key
@@ -51,20 +52,6 @@ def folder_lock(folder: Path) -> Iterator[None]:
         yield
     finally:
         os.close(handle)  # This also ends the lock.
-
-
-def _write_private(target: Path, text: str) -> None:
-    """Write a file only its owner can read, in one step, so it is never half written."""
-    handle, name = tempfile.mkstemp(dir=target.parent, prefix=f".{target.name}-")
-    try:
-        with open(handle, "w") as file:
-            file.write(text)
-            file.flush()
-            os.fsync(file.fileno())
-        os.replace(name, target)
-    except OSError:
-        os.unlink(name)
-        raise
 
 
 def _no_access(data_dir: Path) -> StartProblem:

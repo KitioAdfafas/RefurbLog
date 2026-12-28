@@ -466,6 +466,58 @@ def test_update_to_parts_keeps_everything(tmp_path):
     assert rows(copy) == before
 
 
+def database_with_parts(folder):
+    """The same database at version 0005, with parts that moved and a device in the For parts pile."""
+    db_file = database_with_sales(folder)
+    update_database(db_file, folder / "backups", migrations_up_to("0005", folder))
+    names = (
+        "form_key, name, kind, health, state, state_on, price_cents, currency, rate, shop_url, device_id, buyer_told, "
+        "sold_cents, sold_currency, sold_rate"
+    )
+    rows = (
+        "'a', 'SSD', 'drive', 'good', 'installed', '2026-12-26', NULL, NULL, NULL, '', 2, 0, NULL, NULL, NULL",
+        "'b', 'Battery', 'battery', 'weak', 'to_order', '2026-12-26', 3500, 'EUR', 61500000, 'https://a.b', 3, 1, "
+        "NULL, NULL, NULL",
+        "'c', 'RAM', 'ram', 'dead', 'sold', '2026-12-27', NULL, NULL, NULL, '', NULL, 0, 500, 'EUR', 61500000",
+        "'d', 'Gone', 'other', 'good', 'in_stock', '2026-12-27', NULL, NULL, NULL, '', NULL, 0, NULL, NULL, NULL",
+    )
+    moves = "part_id, device_id, price_cents, currency, rate, taken_on"
+    for command in (
+        "UPDATE devices SET status = 'for_parts' WHERE id = 4",
+        *(f"INSERT INTO parts ({names}) VALUES ({row})" for row in rows),
+        "DELETE FROM parts WHERE id = 4",
+        f"INSERT INTO part_moves ({moves}) VALUES (1, 4, 1500, 'EUR', 61500000, '2026-12-26')",
+        f"INSERT INTO part_moves ({moves}) VALUES (3, 4, 200, 'EUR', 61500000, '2026-12-26')",
+    ):
+        run(db_file, command)
+    return db_file
+
+
+def test_update_to_checks_and_photos_keeps_everything(tmp_path):
+    db_file, backups = database_with_parts(tmp_path), tmp_path / "backups"
+    old_tables = [name for (name,) in run(db_file, "SELECT name FROM sqlite_master WHERE type = 'table'")]
+    old_tables.remove("alembic_version")
+
+    def rows(file):
+        # The last ids are in here too, so no id of something deleted can come back.
+        return {table: run(file, f"SELECT * FROM {table} ORDER BY 1") for table in old_tables}
+
+    def rules(file):
+        return run(file, "SELECT name, sql FROM sqlite_master WHERE tbl_name NOT IN ('checks', 'photos') ORDER BY name")
+
+    before, rules_before, backups_before = rows(db_file), rules(db_file), set(backups.iterdir())
+    assert [len(before[table]) for table in ("devices", "lots", "costs", "parts", "part_moves")] == [4, 1, 3, 3, 2]
+    assert before["sqlite_sequence"] == [("costs", 4), ("devices", 5), ("lots", 2), ("part_moves", 2), ("parts", 4)]
+
+    update_database(db_file, backups, migrations_up_to("0006", tmp_path))
+
+    assert rows(db_file) == before and rules(db_file) == rules_before
+    assert run(db_file, "SELECT * FROM checks") == run(db_file, "SELECT * FROM photos") == []
+    [copy] = set(backups.iterdir()) - backups_before
+    assert (version(copy), version(db_file)) == ("0005", "0006")
+    assert rows(copy) == before
+
+
 def test_links_between_tables_are_enforced(old):
     with make_engine(old.db_file).connect() as connection, pytest.raises(IntegrityError):
         connection.exec_driver_sql("INSERT INTO devices (name, lot_id) VALUES ('C', 99)")

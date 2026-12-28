@@ -13,6 +13,7 @@ from refurblog.lots import init_lots
 from refurblog.money_page import init_money_page
 from refurblog.pages import init_pages
 from refurblog.parts import init_parts
+from refurblog.photo_files import init_photo_files
 from refurblog.problems import StartProblem, stopped_app
 from refurblog.sales import init_sales
 from refurblog.storage import load_secret_key, open_data_dir
@@ -26,6 +27,7 @@ def create_app(data_dir: Path | None = None) -> Flask:
     try:
         data_dir = open_data_dir(data_dir or _chosen_data_dir())
         secret_key = load_secret_key(data_dir)
+        photo_dir = open_data_dir(data_dir / "photos")
         db_file = data_dir / "refurblog.db"
         update_database(db_file, data_dir / "backups")
     except StartProblem as problem:
@@ -38,6 +40,7 @@ def create_app(data_dir: Path | None = None) -> Flask:
     # Cookies are shared by all apps on one server, so the name has to be our own.
     app.config["SESSION_COOKIE_NAME"] = "refurblog_session"
     init_database(app, db_file)
+    init_photo_files(app, photo_dir)
     init_pages(app)
     init_devices(app)
     init_lots(app)

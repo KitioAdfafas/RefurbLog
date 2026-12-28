@@ -2,7 +2,7 @@
 
 from datetime import date
 
-from sqlalchemy import CheckConstraint, ForeignKey, MetaData
+from sqlalchemy import CheckConstraint, ForeignKey, MetaData, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 CURRENCIES = ("EUR", "MKD", "USD", "GBP")
@@ -62,6 +62,46 @@ PART_STATES = {
     "sold": "Sold",
     "thrown_away": "Thrown away",
 }
+# The test checklist and the checkmarks of each type. An item with the same name has the same code,
+# so it keeps its result when the type of a device changes.
+_HAND_CHECKS = {
+    "powers_on": "Powers on",
+    "account_lock": "iCloud or Google lock",
+    "imei": "IMEI check",
+    "touch": "Screen and touch",
+    "buttons": "Buttons",
+    "cameras": "Cameras",
+    "sound": "Speakers and microphone",
+    "charging": "Charging port",
+    "signal": "Wi-Fi and mobile signal",
+    "battery_health": "Battery health",
+}
+CHECKS = {
+    "laptop": {
+        "powers_on": "Powers on",
+        "bios_lock": "BIOS lock",
+        "screen": "Screen",
+        "keyboard": "Keyboard",
+        "trackpad": "Trackpad",
+        "usb": "USB ports",
+        "video": "Video output",
+        "charging": "Charging port",
+        "wifi": "Wi-Fi and Bluetooth",
+        "webcam": "Webcam",
+        "sound": "Speakers and microphone",
+        "battery": "Battery",
+        "drive": "Drive health",
+    },
+    "phone": _HAND_CHECKS,
+    "tablet": _HAND_CHECKS,
+}
+_HAND_MARKS = {"reset": "Reset and signed out"}
+MARKS = {
+    "laptop": {"vents": "Vents cleaned", "paste": "Thermal paste changed", "wiped": "Drive wiped"},
+    "phone": _HAND_MARKS,
+    "tablet": _HAND_MARKS,
+}
+RESULTS = {"pass": "Pass", "fail": "Fail", "not_tested": "Not tested"}
 DRIVE_TYPES = {"ssd": "SSD", "hdd": "HDD", "emmc": "eMMC", "none": "No drive"}
 
 # A device gets its number when it leaves these.
@@ -79,10 +119,19 @@ PRICE = ("price_cents", "currency", "rate")
 NOT_IN_YET = ("to_order", "ordered", "arrived")
 
 
+def is_in(column: str, codes) -> str:
+    """The SQL that asks if a column holds one of these codes."""
+    return f"{column} IN ({', '.join(f"'{code}'" for code in codes)})"
+
+
 def one_of(column: str, codes) -> CheckConstraint:
     """A rule that a column only holds one of these codes. An empty value is fine too."""
-    listed = ", ".join(f"'{code}'" for code in codes)
-    return CheckConstraint(f"{column} IN ({listed})", name=column)
+    return CheckConstraint(is_in(column, codes), name=column)
+
+
+def codes_of(lists) -> list[str]:
+    """Every code in the lists of all types, each one once."""
+    return list(dict.fromkeys(code for items in lists.values() for code in items))
 
 
 class Base(DeclarativeBase):
@@ -238,6 +287,10 @@ class Device(Base):
     # Not delete-orphan, because a part that is taken out would be deleted.
     parts: Mapped[list["Part"]] = relationship(back_populates="device", order_by="Part.id", cascade="all")
     taken_out: Mapped[list["PartMove"]] = relationship(back_populates="device", order_by="PartMove.id")
+    checks: Mapped[list["Check"]] = relationship(order_by="Check.id", cascade="all, delete-orphan")
+    photos: Mapped[list["Photo"]] = relationship(
+        back_populates="device", order_by="Photo.position, Photo.id", cascade="all, delete-orphan"
+    )
 
     @property
     def name(self) -> str:
@@ -352,3 +405,40 @@ class PartMove(Base):
 
     part: Mapped[Part] = relationship(back_populates="moves")
     device: Mapped[Device] = relationship(back_populates="taken_out")
+
+
+class Check(Base):
+    """The result of one item of the test checklist, or a checkmark. An item without a row is not tested."""
+
+    __tablename__ = "checks"
+    __table_args__ = (
+        UniqueConstraint("device_id", "item"),
+        one_of("item", codes_of(CHECKS) + codes_of(MARKS)),
+        one_of("result", [*RESULTS, "done"]),
+        # Only a checkmark is done, and it is nothing else.
+        CheckConstraint(f"(result = 'done') = ({is_in('item', codes_of(MARKS))})", name="mark"),
+        CheckConstraint("(result = 'not_tested') = (checked_on IS NULL)", name="day"),
+        {"sqlite_autoincrement": True},
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    device_id: Mapped[int] = mapped_column(ForeignKey("devices.id"))
+    item: Mapped[str]
+    result: Mapped[str]
+    note: Mapped[str] = mapped_column(default="")
+    checked_on: Mapped[date | None]
+
+
+class Photo(Base):
+    """A photo of a device. Its file is in the photo folder, under a name that the app made up."""
+
+    __tablename__ = "photos"
+    __table_args__ = ({"sqlite_autoincrement": True},)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    form_key: Mapped[str] = mapped_column(unique=True)  # finds a photo that was sent twice
+    device_id: Mapped[int] = mapped_column(ForeignKey("devices.id"), index=True)
+    file_name: Mapped[str] = mapped_column(unique=True)
+    position: Mapped[int]  # The lowest one comes first.
+
+    device: Mapped[Device] = relationship(back_populates="photos")

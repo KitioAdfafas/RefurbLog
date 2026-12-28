@@ -28,6 +28,7 @@ from refurblog.models import (
     Part,
 )
 from refurblog.money import is_even, split_evenly
+from refurblog.photo_files import photos_removed
 from refurblog.rates import remember_rate
 
 
@@ -139,7 +140,7 @@ def change_device(db: Session, device_id: int, values: dict) -> bool:
 
 
 def device_state(device: Device) -> str:
-    """The same as long as its price, its sale, its costs and its parts have not changed.
+    """The same as long as its price, its sale, its costs, its parts and its photos have not changed.
 
     The costs of its lot and the other devices there count too, because the last device takes the lot with it.
     So does when they were sold, because their profit changes if they take over its share.
@@ -150,11 +151,12 @@ def device_state(device: Device) -> str:
     costs = [*device.costs, *(lot.costs if lot else ())]
     rows += [[cost.id, cost.amount_cents, cost.currency, cost.rate] for cost in costs]
     rows += [[part.id, part.state, *(getattr(part, name) for name in PRICE)] for part in device.parts]
+    rows += [["photo", photo.id] for photo in device.photos]
     return hashlib.sha256(repr(rows).encode()).hexdigest()
 
 
 def delete_device(db: Session, device_id: int, seen: str | None = None) -> None:
-    """Delete a device for good, with its own costs and parts. Its number stays used.
+    """Delete a device for good, with its own costs, parts, test results and photos. Its number stays used.
 
     If it was in a lot, the others take over its share. A lot without devices is deleted too, with its costs.
     Raises PartsElsewhere if there are any. With `seen`, raises DeviceChanged if that is not its device_state,
@@ -172,12 +174,26 @@ def delete_device(db: Session, device_id: int, seen: str | None = None) -> None:
     lot = device.lot
     if lot is not None:
         _hand_on_share(lot, device)
+    file_names = [photo.file_name for photo in device.photos]
     db.delete(device)
     db.flush()
     if lot is not None and not db.scalar(select(Device.id).where(Device.lot_id == lot.id).limit(1)):
         db.execute(delete(Cost).where(Cost.lot_id == lot.id))
         db.execute(delete(Lot).where(Lot.id == lot.id))
-    db.commit()
+    commit_without_files(db, file_names)
+
+
+def commit_without_files(db: Session, file_names: list[str]) -> None:
+    """Save, and remove these photo files. If saving fails, every file stays.
+
+    After it was saved, an error can only mean that a file could not be removed.
+    """
+    try:
+        with photos_removed(file_names):
+            db.commit()
+    except Exception:
+        db.rollback()
+        raise
 
 
 def can_be_for_parts(device: Device) -> bool:
