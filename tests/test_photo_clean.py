@@ -270,6 +270,21 @@ def test_lower_limit_is_only_for_progressive_photos_with_four_colors():
     assert clean(save(drawing(2399, 2399).convert("CMYK"), "JPEG")).size == (1400, 1400)
 
 
+def test_progressive_photo_with_full_color_detail():
+    # Phones save the colors with less detail. Photo editors can keep all of it, which needs twice the memory.
+    large = save(drawing(2001, 2000), "JPEG", progressive=True, subsampling="4:4:4")
+    for content in (large, large[: len(large) // 2]):
+        with upload(content) as file, pytest.raises(PhotoTooLarge):
+            clean_photo(file)
+    assert clean(save(drawing(2000, 2000), "JPEG", progressive=True, subsampling="4:4:4")).size == (1400, 1400)
+
+
+def test_lower_limit_is_only_for_progressive_photos_with_full_color_detail():
+    assert clean(save(drawing(2915, 2915), "JPEG", progressive=True, subsampling="4:2:2")).size == (1400, 1400)
+    assert clean(save(drawing(2915, 2915).convert("L"), "JPEG", progressive=True)).size == (1400, 1400)
+    assert clean(save(drawing(4000, 3000), "JPEG", subsampling="4:4:4")).size == (1400, 1050)
+
+
 def as_mpo(jpeg):
     """The same JPEG, but it says that a second photo comes after it."""
     mpo = save(drawing(8, 8), "MPO", save_all=True, append_images=[drawing(8, 8)])
@@ -287,7 +302,10 @@ def test_jpeg_with_one_color_after_the_other():
         assert not Image.open(BytesIO(content)).info.get("progressive")
         with upload(content) as file, pytest.raises(PhotoTooLarge):
             clean_photo(file)
-    assert clean(jpeg_in_scans(2500, 2500)).size == (1250, 1250)
+    # All its colors have full detail too, so it has the same limit as a progressive one with that.
+    with upload(jpeg_in_scans(2001, 2000)) as file, pytest.raises(PhotoTooLarge):
+        clean_photo(file)
+    assert clean(jpeg_in_scans(2000, 2000)).size == (1400, 1400)
 
 
 def test_large_jpeg_with_odd_bytes_between_its_parts():
@@ -407,6 +425,7 @@ LARGE = {
     "progressive CMYK 3 MP": lambda: save(
         Image.merge("CMYK", [noise(2000, 1500).getchannel("R")] * 4), "JPEG", progressive=True
     ),
+    "progressive 4:4:4 4 MP": lambda: save(noise(2000, 2000), "JPEG", progressive=True, subsampling="4:4:4"),
     "png 5 MP": lambda: save(drawing(2236, 2236).convert("RGBA"), "PNG", compress_level=1),
     "heic 24 MP": lambda: phone_heic(noise(5712, 4284)),
 }

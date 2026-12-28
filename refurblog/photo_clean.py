@@ -17,6 +17,8 @@ LEAST_SIDE = 1200
 # A PNG has to be opened at full size, and so has a JPEG that is not saved in one go from top to bottom.
 MOST_PNG_PIXELS = 5_000_000
 MOST_PROGRESSIVE_PIXELS = 8_500_000
+# Phones save the colors with less detail than the light. With all of it, each pixel needs twice the memory.
+MOST_PROGRESSIVE_DETAILED_PIXELS = 4_000_000
 # Photos for print have four colors, and then each pixel needs much more memory.
 MOST_PROGRESSIVE_CMYK_PIXELS = 3_000_000
 # So many pixels never need more than this. The rest of a larger file is hidden data, and Pillow would read it all.
@@ -91,8 +93,7 @@ def _open_photo(file: BinaryIO) -> Image.Image:
         if pixels > MOST_PNG_PIXELS:
             raise PhotoTooLarge
     else:
-        most = MOST_PROGRESSIVE_CMYK_PIXELS if photo.mode == "CMYK" else MOST_PROGRESSIVE_PIXELS
-        if pixels > most and not _is_in_one_go(file):
+        if pixels > _most_progressive_pixels(photo) and not _is_in_one_go(file):
             raise PhotoTooLarge
         # Pillow only does this if no side gets smaller than asked, so both are given.
         shrink = max((step for step in (2, 4, 8) if long_side // step >= LEAST_SIDE), default=1)
@@ -101,6 +102,17 @@ def _open_photo(file: BinaryIO) -> Image.Image:
             raise PhotoTooLarge
     photo.load()
     return photo
+
+
+def _most_progressive_pixels(photo: Image.Image) -> int:
+    """How large a JPEG can be if it is not saved in one go. It depends on how much is saved for each pixel."""
+    if photo.mode == "CMYK":
+        return MOST_PROGRESSIVE_CMYK_PIXELS
+    # Every color has a width and a height, and the largest one has a value for each pixel.
+    sizes = [(across, down) for _color, across, down, _table in photo.layer]
+    full = max(across for across, _ in sizes) * max(down for _, down in sizes)
+    is_detailed = sum(across * down for across, down in sizes) > 2 * full
+    return MOST_PROGRESSIVE_DETAILED_PIXELS if is_detailed else MOST_PROGRESSIVE_PIXELS
 
 
 def _is_in_one_go(file: BinaryIO) -> bool:
