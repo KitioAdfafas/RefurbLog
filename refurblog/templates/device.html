@@ -4,7 +4,11 @@
     <dt>{{ label }}</dt>
     <dd>{{ text or "Not noted" }}</dd>
 {% endmacro %}
+{% block scripts %}<script src="{{ url_for('static', filename='app.js') }}" defer></script>{% endblock %}
 {% block content %}
+{% if changed %}
+<p class="notice">This device was changed in the meantime. Check it again.</p>
+{% endif %}
 {% if errors %}
 <p class="notice">Not saved yet. Check the messages below.</p>
 {% endif %}
@@ -50,6 +54,7 @@
   {% endif %}
   {% include "_money_part.html" %}
   {% include "_part_list.html" %}
+  {% include "_checks.html" %}
   {% if can_be_for_parts(device) %}
   <a class="button quiet" href="{{ url_for('devices.for_parts', device_id=device.id) }}">Move to For parts</a>
   {% endif %}
@@ -79,4 +84,6 @@
   </dl>
   <a class="button quiet" href="{{ url_for('devices.edit', device_id=device.id) }}">Edit</a>
 </section>
+{# app.js says here what was not saved. #}
+<p class="notice trouble" id="trouble" role="alert" hidden></p>
 {% endblock %}

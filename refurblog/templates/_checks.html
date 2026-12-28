@@ -1,0 +1,73 @@
+{# The checkmarks and the test checklist of a device. One tap saves, and HTMX replaces only what is new.
+   Without settle:0ms, a new form would wait 20 ms for HTMX, and a tap in that moment would reload the page.
+   Uses device, typed and errors. #}
+{% set saved = device | saved_checks %}
+<section class="checks" hx-request='{"timeout": 10000}'>
+  <h2>Before you sell it</h2>
+  <ul>
+    {% for item, name in MARKS[device.type].items() %}
+    {% set day, address = saved[item].checked_on, url_for("checks.mark", device_id=device.id, item=item) %}
+    <li>
+      <form id="mark-{{ item }}" class="mark" method="post" action="{{ address }}"
+        hx-post="{{ address }}" hx-select="#mark-{{ item }}" hx-swap="outerHTML settle:0ms" hx-sync="this:replace">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <p class="what">{{ name }}</p>
+        {% if day %}
+        <p class="hint">{{ day | day_text }}</p>
+        {% endif %}
+        <button class="button quiet" id="mark-{{ item }}-button" name="done" value="{{ "" if day else "yes" }}">
+          {{- "Undo" if day else "Done" }}<span class="unseen">, {{ name }}</span></button>
+      </form>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+<section class="checks" hx-request='{"timeout": 10000}'>
+  <div class="title-line">
+    <h2>Test checklist</h2>
+    <p id="tested">{{ device | tested_text }}</p>
+  </div>
+  <ul>
+    {% for item, name in CHECKS[device.type].items() %}
+    {% set check, address = saved[item], url_for("checks.result", device_id=device.id, item=item) %}
+    {% set result_error, note_error = errors["result-" ~ item], errors["note-" ~ item] %}
+    <li>
+      <form id="check-{{ item }}" method="post" action="{{ address }}"
+        hx-post="{{ address }}" hx-select="#check-{{ item }}" hx-select-oob="#tested" hx-swap="outerHTML settle:0ms" hx-sync="this:replace">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <fieldset class="field">
+          <legend>{{ name }}
+            {%- if item in PASS_MEANS %} <span class="hint">{{ PASS_MEANS[item] }}</span>{% endif %}</legend>
+          <div class="results">
+            {% for code, text in RESULTS.items() %}
+            <button class="button quiet {{ code }}" id="check-{{ item }}-{{ code }}" name="result" value="{{ code }}" aria-pressed="{{ "true" if code == check.result else "false" }}">{{ text }}</button>
+            {% endfor %}
+          </div>
+          {% if result_error %}
+          <p class="error">{{ result_error }}</p>
+          {% endif %}
+        </fieldset>
+        {% if check.checked_on %}
+        <p class="hint day">{{ check.checked_on | day_text }}</p>
+        {% endif %}
+      </form>
+      {# A form of its own, so that a tap on Pass does not touch a note that is being typed. #}
+      {% set address = url_for("checks.note", device_id=device.id, item=item) %}
+      <details{{ " open" if check.note or note_error }}>
+        <summary>Note<span class="unseen"> for {{ name }}</span></summary>
+        <form class="field check-note" method="post" action="{{ address }}"
+          hx-post="{{ address }}" hx-trigger="change, submit" hx-target="#saved-{{ item }}" hx-select="#saved-{{ item }} p" hx-swap="innerHTML" hx-sync="this:replace">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="text" name="note" value="{{ typed["note-" ~ item] or check.note }}" autocomplete="off" aria-label="Note for {{ name }}" aria-describedby="saved-{{ item }}"
+            {%- if note_error %} aria-invalid="true"{% endif %}>
+          <div id="saved-{{ item }}" class="saved" role="status">
+            {%- if note_error %}<p class="error">{{ note_error }}</p>
+            {%- elif check.note %}<p class="hint">Saved</p>{% endif -%}
+          </div>
+          <noscript><button class="button quiet">Save</button></noscript>
+        </form>
+      </details>
+    </li>
+    {% endfor %}
+  </ul>
+</section>

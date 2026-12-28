@@ -810,6 +810,144 @@ dd {
   fill: var(--blue);
 }
 
+/* The checkmarks and the test checklist. A tap may not move anything, so that the next one hits its button.
+   That is why the date and the word Saved are in places that are always free. */
+.checks {
+  display: grid;
+  gap: 4px;
+}
+
+.checks ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.checks li {
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.checks form {
+  position: relative;
+  scroll-margin-top: 12px;
+}
+
+.mark {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0 12px;
+  padding-bottom: 10px;
+}
+
+.mark .button {
+  grid-area: 1 / 2 / span 2;
+  min-width: 80px;
+  padding: 0 12px;
+}
+
+.mark .what:not(:has(+ .hint)) {
+  grid-row: 1 / span 2;
+}
+
+/* Undo takes the place of Done, so the second tap of a double tap would hit it. A new button waits for a moment.
+   The keyboard does not wait. */
+.mark .button {
+  animation: wait-for-tap 500ms;
+}
+
+@keyframes wait-for-tap {
+  from, to {
+    pointer-events: none;
+  }
+}
+
+.checks legend .hint {
+  display: block;
+  font-weight: 400;
+}
+
+.results {
+  display: grid;
+  grid-template-columns: 1fr 1fr minmax(110px, 1.35fr);
+  gap: 6px;
+}
+
+.results .button {
+  gap: 6px;
+  padding: 0 2px;
+}
+
+.results .button[aria-pressed="true"] {
+  border-color: var(--fill);
+  background: var(--fill);
+}
+
+.results .pass {
+  --fill: var(--blue);
+}
+
+.results .pass[aria-pressed="true"] {
+  color: var(--card);
+}
+
+.results .fail {
+  --fill: var(--amber);
+}
+
+.results .not_tested {
+  --fill: #CFDAE2;
+}
+
+/* The check sign of the picked result. */
+.results [aria-pressed="true"]::before {
+  content: "";
+  flex: none;
+  width: 7px;
+  height: 12px;
+  margin: -4px 1px 0 2px;
+  border: solid;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+/* At the end of the line that opens the note. A tap on it opens the note too. */
+.checks .day {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  line-height: 44px;
+  pointer-events: none;
+}
+
+.check-note {
+  padding-bottom: 10px;
+}
+
+.saved {
+  min-height: 37px;
+}
+
+/* What was not saved. It stays in view, but at the end of the page it covers nothing. */
+.trouble {
+  position: sticky;
+  bottom: 12px;
+  max-width: 720px;
+  box-shadow: 0 12px 32px rgb(20 33 46 / 22%);
+}
+
+/* The Tab key then stops above it, and not behind it. */
+html:has(.trouble:not([hidden])) {
+  scroll-padding-bottom: 120px;
+}
+
+@media (max-width: 899px) {
+  #tested {
+    flex: 1 0 100%;
+  }
+}
+
 @media (min-width: 900px) {
   /* The drawing is beside the money. */
   .device {
@@ -818,7 +956,7 @@ dd {
     max-width: 1040px;
   }
 
-  .device > dl, .device > .button, .device > .device-parts {
+  .device > dl, .device > .button, .device > .device-parts, .device > .checks {
     grid-column: 1 / -1;
   }
 
@@ -839,6 +977,68 @@ dd {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     column-gap: 32px;
+  }
+
+  /* Every item is one line: its name, the three buttons, and the note with the date behind it. */
+  .checks li {
+    position: relative;
+    display: grid;
+    grid-template-columns: 550px minmax(0, 1fr);
+    gap: 20px;
+    padding: 6px 0;
+  }
+
+  .checks form {
+    position: static;
+  }
+
+  .mark {
+    grid-column: 1 / -1;
+    grid-template-columns: 210px 150px auto;
+    justify-content: start;
+    gap: 20px;
+    padding: 0;
+  }
+
+  .mark .button {
+    grid-area: 1 / 3;
+  }
+
+  .mark .what:not(:has(+ .hint)) {
+    grid-row: 1;
+  }
+
+  .checks fieldset {
+    grid-template-columns: 210px 320px;
+    align-items: center;
+    gap: 6px 20px;
+  }
+
+  /* A legend is above everything else, unless it floats. Then it is in the grid. */
+  .checks legend {
+    float: left;
+    margin: 0;
+  }
+
+  .checks fieldset .error {
+    grid-column: 2;
+  }
+
+  .checks .day {
+    top: 6px;
+  }
+
+  /* Below the buttons, and as wide as they are. */
+  .checks .check-note {
+    grid-template-columns: 320px minmax(0, 1fr);
+    align-items: center;
+    gap: 6px 12px;
+    margin-left: -340px;
+    padding: 6px 0 4px;
+  }
+
+  .trouble {
+    max-width: 1040px;
   }
 
   .device > .status-box {
