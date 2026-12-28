@@ -17,6 +17,8 @@ LEAST_SIDE = 1200
 # A PNG has to be opened at full size, and so has a JPEG that is not saved in one go from top to bottom.
 MOST_PNG_PIXELS = 5_000_000
 MOST_PROGRESSIVE_PIXELS = 8_500_000
+# Photos for print have four colors, and then each pixel needs much more memory.
+MOST_PROGRESSIVE_CMYK_PIXELS = 3_000_000
 # So many pixels never need more than this. The rest of a larger file is hidden data, and Pillow would read it all.
 MOST_PNG_BYTES = 40_000_000
 
@@ -89,7 +91,8 @@ def _open_photo(file: BinaryIO) -> Image.Image:
         if pixels > MOST_PNG_PIXELS:
             raise PhotoTooLarge
     else:
-        if pixels > MOST_PROGRESSIVE_PIXELS and not _is_in_one_go(file):
+        most = MOST_PROGRESSIVE_CMYK_PIXELS if photo.mode == "CMYK" else MOST_PROGRESSIVE_PIXELS
+        if pixels > most and not _is_in_one_go(file):
             raise PhotoTooLarge
         # Pillow only does this if no side gets smaller than asked, so both are given.
         shrink = max((step for step in (2, 4, 8) if long_side // step >= LEAST_SIDE), default=1)

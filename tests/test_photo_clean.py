@@ -253,6 +253,23 @@ def test_photo_that_needs_too_much_memory():
             clean_photo(file)
 
 
+def test_progressive_photo_with_four_colors():
+    # It needs more memory than one with three colors, so it cannot have as many pixels.
+    large = save(drawing(2001, 1500).convert("CMYK"), "JPEG", progressive=True)
+    for content in (large, large[: len(large) // 2]):
+        with upload(content) as file, pytest.raises(PhotoTooLarge):
+            clean_photo(file)
+    original = drawing(2000, 1500).convert("CMYK")
+    photo = clean(save(original, "JPEG", quality=95, progressive=True))
+    assert photo.size == (1400, 1050)
+    assert all(near(color, corners(original.convert("RGB"))[place]) for place, color in corners(photo).items())
+
+
+def test_lower_limit_is_only_for_progressive_photos_with_four_colors():
+    assert clean(phone_jpeg(2915, 2915, progressive=True)).size == (1400, 1400)
+    assert clean(save(drawing(2399, 2399).convert("CMYK"), "JPEG")).size == (1400, 1400)
+
+
 def as_mpo(jpeg):
     """The same JPEG, but it says that a second photo comes after it."""
     mpo = save(drawing(8, 8), "MPO", save_all=True, append_images=[drawing(8, 8)])
@@ -387,6 +404,9 @@ LARGE = {
     "jpeg 48 MP": lambda: phone_jpeg(8064, 6048),
     "jpeg 2390 wide": lambda: phone_jpeg(2390, 2390),
     "progressive 8 MP": lambda: phone_jpeg(3264, 2448, progressive=True),
+    "progressive CMYK 3 MP": lambda: save(
+        Image.merge("CMYK", [noise(2000, 1500).getchannel("R")] * 4), "JPEG", progressive=True
+    ),
     "png 5 MP": lambda: save(drawing(2236, 2236).convert("RGBA"), "PNG", compress_level=1),
     "heic 24 MP": lambda: phone_heic(noise(5712, 4284)),
 }
