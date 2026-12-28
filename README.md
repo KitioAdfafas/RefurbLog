@@ -11,7 +11,8 @@ password and a home currency, add, edit and delete devices and lots, and group,
 sort and search the list. You can also add costs and sell devices, and see your
 profit and how much of the money for a lot is back. Parts work too: there is a
 shopping list, a stock of spare parts, and a For parts pile for devices that you
-take apart. The test checklist and photos come next.
+take apart. Every device has a test checklist, checkmarks for what to do before
+you sell it, and photos. Charging reminders and nightly backups come next.
 
 ## Try it
 
@@ -30,7 +31,8 @@ If port 5000 is already in use, add `--port 5001`.
 
 ## Good to know
 
-- Everything is saved in the `data` folder.
+- Everything is saved in the `data` folder, also the photos. RefurbLog makes them
+  smaller and removes hidden data such as the location.
 - It is meant for a home network or a VPN. Do not open it to the internet.
 
 ## License
