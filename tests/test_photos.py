@@ -485,6 +485,13 @@ def test_script_lets_you_choose_the_same_photos_again(owner):
     assert "form.reset(); // So that the same photos can be chosen again." in owner.get("/static/app.js").text
 
 
+def test_browser_asks_before_photos_that_are_being_sent_are_lost(owner):
+    script = owner.get("/static/app.js").text
+    assert 'document.addEventListener("htmx:beforeSend", askToStay(true));' in script
+    # Not any longer than that. A logout during the upload opens the login page by itself, and nobody has to agree.
+    assert '["htmx:beforeOnLoad", "htmx:sendError"]) document.addEventListener(name, askToStay(false));' in script
+
+
 def test_photo_folder_is_not_in_git():
     project = Path(__file__).resolve().parent.parent
     if not (project / ".git").exists():

@@ -39,6 +39,12 @@
     }
   });
 
+  // Leaving stops photos that are still being sent, so the browser asks first. It cannot always be ready to ask,
+  // because some browsers then do not keep the page for Back.
+  const askToStay = (yes) => ({ target }) => target.closest("#photos") && (onbeforeunload = yes ? () => true : null);
+  document.addEventListener("htmx:beforeSend", askToStay(true));
+  for (const name of ["htmx:beforeOnLoad", "htmx:sendError"]) document.addEventListener(name, askToStay(false));
+
   // Back can show this page as it was. The server knows better, unless a text is here that was not saved.
   addEventListener("pageshow", async ({ persisted }) => {
     await new Promise((done) => setTimeout(done, 100)); // Only now the page hears how leaving it went.

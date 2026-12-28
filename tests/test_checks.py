@@ -483,7 +483,7 @@ def test_script_is_only_on_the_device_page(app, owner):
 
     answer = owner.get("/static/app.js")
     assert answer.status_code == 200 and answer.mimetype == "text/javascript"
-    assert len(answer.text.splitlines()) <= 65
+    assert len(answer.text.splitlines()) <= 70
     assert "This was not saved, because RefurbLog did not answer. Check your connection and try again." in answer.text
     assert "This was not saved. Reload the page and try again." in answer.text
     assert "Not saved. Press Enter to try again." in answer.text
