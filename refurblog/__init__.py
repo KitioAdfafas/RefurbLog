@@ -19,6 +19,7 @@ from refurblog.photo_store import finish_deletes
 from refurblog.photos import init_photos
 from refurblog.problems import StartProblem, stopped_app
 from refurblog.sales import init_sales
+from refurblog.settings_page import init_settings_page
 from refurblog.storage import load_secret_key, open_data_dir
 from refurblog.updates import update_database
 
@@ -53,6 +54,7 @@ def create_app(data_dir: Path | None = None) -> Flask:
     init_photos(app)
     init_money_page(app)
     init_sales(app)
+    init_settings_page(app)
     init_login(app)
     with app.app_context():
         finish_deletes(get_db())

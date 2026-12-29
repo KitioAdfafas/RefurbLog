@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% from "_field_macros.html" import described, below with context %}
+{% set here = "settings_page.show" %}
+{% block title %}Settings{% endblock %}
+{% macro wait_field(name, label, unit) %}
+<div class="field">
+  <label id="{{ name }}-label" for="{{ name }}">{{ label }}</label>
+  <div class="wait">
+    <input type="text" id="{{ name }}" name="{{ name }}" value="{{ typed[name] }}" autocomplete="off" inputmode="numeric"
+      aria-labelledby="{{ name }}-label {{ name }}-unit"{{ described(name, "") }}>
+    <span id="{{ name }}-unit">{{ unit }}</span>
+  </div>
+  {{ below(name, "") }}
+</div>
+{% endmacro %}
+{% block content %}
+<h1>Settings</h1>
+{% if message %}
+<p class="notice">{{ message }}</p>
+{% elif errors %}
+<p class="notice">Not saved yet. Check the messages below.</p>
+{% endif %}
+<div class="settings-page">
+  <form class="card form" method="post" action="{{ url_for('settings_page.save_waits') }}" autocomplete="off" novalidate>
+    <h2>Charging reminders</h2>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    {{ wait_field("low_wait_days", "Battery under " ~ low_battery ~ "%, after", "days") }}
+    {{ wait_field("high_wait_months", "Battery " ~ low_battery ~ "% or more, after", "months") }}
+    <button class="button">Save</button>
+  </form>
+  {% if locked %}
+  <section class="card">
+    <h2>Home currency</h2>
+    <p>{{ home }}. It cannot change any more, because there are prices.</p>
+  </section>
+  {% else %}
+  <form class="card form" method="post" action="{{ url_for('settings_page.save_currency') }}" autocomplete="off" novalidate>
+    <h2 id="currency-title">Home currency</h2>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <fieldset class="field" aria-labelledby="currency-title"{{ described("currency", "yes") }}>
+      <div class="choices">
+        {% for code in CURRENCIES %}
+        <label><input type="radio" name="currency" value="{{ code }}"{{ " checked" if code == typed.currency }}>{{ code }}</label>
+        {% endfor %}
+      </div>
+      {{ below("currency", "Totals are shown in this currency. It cannot change once the first price is saved.") }}
+    </fieldset>
+    <button class="button">Save</button>
+  </form>
+  {% endif %}
+</div>
+{% endblock %}

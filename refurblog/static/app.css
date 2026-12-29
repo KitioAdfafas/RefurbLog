@@ -1433,6 +1433,39 @@ html:has(.trouble:not([hidden])) {
   }
 }
 
+/* The Settings page. */
+.settings-page {
+  display: grid;
+  gap: 16px;
+}
+
+.settings-page .form {
+  max-width: none;
+}
+
+/* A short number with its unit beside it. */
+.wait {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.settings-page .wait input {
+  width: 96px;
+}
+
+@media (min-width: 900px) {
+  .settings-page {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: start;
+    max-width: 1040px;
+  }
+
+  .settings-page .button {
+    justify-self: start;
+  }
+}
+
 /* The shopping list and the stock. */
 .parts-page, .part-lists {
   display: grid;
