@@ -1,6 +1,6 @@
 """The tables RefurbLog saves."""
 
-from datetime import date
+from datetime import date, datetime
 
 from sqlalchemy import CheckConstraint, ForeignKey, MetaData, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
@@ -118,6 +118,9 @@ PRICE = ("price_cents", "currency", "rate")
 # A part that is meant for a device, but not in it.
 NOT_IN_YET = ("to_order", "ordered", "arrived")
 
+# Below this percentage, a battery that was put away needs charging after days. From here on, after months.
+LOW_BATTERY = 40
+
 
 def is_in(column: str, codes) -> str:
     """The SQL that asks if a column holds one of these codes."""
@@ -151,12 +154,27 @@ class Settings(Base):
     """One row for the whole app. No row means first start."""
 
     __tablename__ = "settings"
-    __table_args__ = (CheckConstraint("id = 1", name="one_row"),)
+    __table_args__ = (
+        CheckConstraint("id = 1", name="one_row"),
+        CheckConstraint("low_wait_days BETWEEN 1 AND 30", name="low_wait_days"),
+        CheckConstraint("high_wait_months BETWEEN 1 AND 12", name="high_wait_months"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True, default=1)
     password_hash: Mapped[str]
     login_key: Mapped[str]
     home_currency: Mapped[str]
+    # How long a device can wait before it needs charging, below LOW_BATTERY and from there on.
+    low_wait_days: Mapped[int] = mapped_column(default=1)
+    high_wait_months: Mapped[int] = mapped_column(default=3)
+    backup_folder: Mapped[str] = mapped_column(default="")  # Empty means the folder "backups" with the data.
+    # When it was last tried and when it last worked, in UTC. The problem is empty if the last try worked.
+    backup_tried_at: Mapped[datetime | None]
+    backup_ok_at: Mapped[datetime | None]
+    backup_problem: Mapped[str] = mapped_column(default="")
+    email_tried_at: Mapped[datetime | None]
+    email_sent_on: Mapped[date | None]
+    email_problem: Mapped[str] = mapped_column(default="")
 
 
 class NumberDay(Base):
@@ -246,6 +264,8 @@ class Device(Base):
             "AND sold_rate IS NOT NULL AND price_cents IS NOT NULL END",
             name="sale",
         ),
+        CheckConstraint("battery_percent BETWEEN 0 AND 100", name="battery_percent"),
+        CheckConstraint("(battery_percent IS NULL) = (battery_on IS NULL)", name="battery"),
         # Otherwise SQLite gives the id of a deleted device to the next one.
         {"sqlite_autoincrement": True},
     )
@@ -280,6 +300,10 @@ class Device(Base):
     sold_currency: Mapped[str | None]
     sold_rate: Mapped[int | None]
     sold_on: Mapped[date | None]
+    battery_percent: Mapped[int | None]  # how full it was when the device was put away, on battery_on
+    battery_on: Mapped[date | None]
+    remind: Mapped[bool] = mapped_column(default=True)
+    emailed_on: Mapped[date | None]  # the last email with this reminder
 
     lot: Mapped[Lot | None] = relationship(back_populates="devices")
     # Without the cascade, the costs of a deleted device would lose their link and become general costs.

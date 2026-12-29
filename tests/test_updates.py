@@ -9,14 +9,15 @@ import pytest
 from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
 from alembic.script import ScriptDirectory
-from conftest import migrations_up_to
-from sqlalchemy import create_engine, inspect
+from conftest import add_device, migrations_up_to
+from sqlalchemy import create_engine, inspect, select, text
 from sqlalchemy.exc import IntegrityError
 
 from refurblog import create_app
 from refurblog.database import get_db, get_settings, make_engine
-from refurblog.models import Base, Settings
+from refurblog.models import Base, Device, Lot, Settings
 from refurblog.problems import StartProblem
+from refurblog.sums import device_sums, lot_sums
 from refurblog.updates import MIGRATIONS, copy_database, update_database
 
 MIGRATION = """
@@ -516,6 +517,149 @@ def test_update_to_checks_and_photos_keeps_everything(tmp_path):
     [copy] = set(backups.iterdir()) - backups_before
     assert (version(copy), version(db_file)) == ("0005", "0006")
     assert rows(copy) == before
+
+
+def database_with_photos(folder):
+    """The same database at version 0006, with a plain single device, checks and photos."""
+    db_file = database_with_parts(folder)
+    update_database(db_file, folder / "backups", migrations_up_to("0006", folder))
+    single = (
+        "'20261224-04', '2026-12-24', 'ready', 'laptop', 'Acer', 'Aspire 3', '', '', 'working', '', "
+        "NULL, 5000, 'EUR', 61500000, '2026-12-23'"
+    )
+    (folder / "photos").mkdir()
+    for name in "ab":
+        (folder / f"photos/{name * 32}.jpg").write_bytes(f"photo {name}".encode())
+    for command in (
+        f"INSERT INTO devices ({DEVICE_0003}) VALUES ('g', {single})",
+        "UPDATE number_days SET last = 4",
+        "UPDATE devices SET battery_health = 85, ram_gb = 8, drive_type = 'ssd', drive_gb = 256, grade = 'B', "
+        "charger = 0 WHERE id = 6",
+        "INSERT INTO checks (device_id, item, result, note, checked_on) VALUES "
+        "(1, 'battery', 'pass', 'holds 2 hours', '2026-12-26'), (1, 'wiped', 'done', '', '2026-12-26'), "
+        "(6, 'screen', 'not_tested', 'later', NULL), (6, 'sound', 'fail', '', '2026-12-27')",
+        "DELETE FROM checks WHERE id = 4",
+        "INSERT INTO photos (form_key, device_id, file_name, position) VALUES "
+        f"('a', 1, '{'a' * 32}.jpg', 2), ('b', 1, '{'b' * 32}.jpg', 1), ('c', 6, '{'c' * 32}.jpg', 1)",
+        "DELETE FROM photos WHERE id = 3",
+    ):
+        run(db_file, command)
+    return db_file
+
+
+def test_update_to_reminders_and_backups_keeps_everything(tmp_path):
+    db_file, backups = database_with_photos(tmp_path), tmp_path / "backups"
+    old_tables = [name for (name,) in run(db_file, "SELECT name FROM sqlite_master WHERE type = 'table'")]
+    old_tables.remove("alembic_version")
+
+    def rows(file):
+        # The last ids are in here too, so no id of something deleted can come back.
+        return {table: run(file, f"SELECT * FROM {table} ORDER BY 1") for table in old_tables}
+
+    def rules(file):
+        return dict(run(file, "SELECT name, sql FROM sqlite_master WHERE sql IS NOT NULL"))
+
+    def photos():
+        return {file.name: file.read_bytes() for file in (tmp_path / "photos").iterdir()}
+
+    before, rules_before, photos_before = rows(db_file), rules(db_file), photos()
+    backups_before = set(backups.iterdir())
+    assert {table: len(before[table]) for table in old_tables if table != "sqlite_sequence"} == {
+        "settings": 1, "number_days": 1, "last_rates": 1, "lots": 1, "devices": 5, "costs": 3, "parts": 3,
+        "part_moves": 2, "checks": 3, "photos": 2,
+    }
+    assert before["sqlite_sequence"] == [
+        ("checks", 4), ("costs", 4), ("devices", 6), ("lots", 2), ("part_moves", 2), ("parts", 4), ("photos", 3),
+    ]
+
+    update_database(db_file, backups, migrations_up_to("0007", tmp_path))
+
+    # Nothing is made up: no percentage, no date, no backup and no email.
+    new_settings = (1, 3, "", None, None, "", None, None, "")
+    new_device = (None, None, 1, None)
+    assert rows(db_file) == before | {
+        "settings": [row + new_settings for row in before["settings"]],
+        "devices": [row + new_device for row in before["devices"]],
+    }
+    # SQLite puts all new columns at one place in the text of a table. Everything around them is as before.
+    rules_after = rules(db_file)
+    assert rules_after.keys() == rules_before.keys()
+    for name, sql in rules_before.items():
+        if name in ("settings", "devices"):
+            longer, added = rules_after[name], len(rules_after[name]) - len(sql)
+            assert sql in {longer[:place] + longer[place + added:] for place in range(len(sql) + 1)}
+        else:
+            assert rules_after[name] == sql
+    [copy] = set(backups.iterdir()) - backups_before
+    assert (version(copy), version(db_file)) == ("0006", "0007")
+    assert (rows(copy), rules(copy)) == (before, rules_before)
+
+    app = create_app(tmp_path)
+    assert photos() == photos_before
+    with app.app_context():
+        sums = device_sums(get_db().scalars(select(Device)).all(), "MKD")
+        lot = lot_sums(get_db().get(Lot, 1), "MKD")
+    # Worked out by hand. The lot is 7,380 MKD, split into 3,690.62 and 3,689.38, and each device has half of
+    # the shipping of 1,230. The parts that left device 4 took 922.50 and 123 with them, and the first is in device 2.
+    assert {device_id: device.cost for device_id, device in sums.items()} == {
+        1: 430562, 2: 522688, 3: 768000, 4: -104550, 6: 307500,
+    }
+    assert {device_id: device.profit for device_id, device in sums.items()} == {
+        1: 301438, 2: None, 3: None, 4: None, 6: None,
+    }
+    assert sums[2].expected_profit == 922500 - 522688
+    assert (lot.paid, lot.got_back, lot.profit, lot.sold) == (953250, 732000, 301438, 1)
+
+
+def test_new_install_starts_without_a_battery_and_with_the_normal_waiting_times(app, data_dir, owner):
+    add_device(owner)
+    [settings] = run(data_dir / "refurblog.db", f"SELECT {SETTINGS_0007} FROM settings")
+    assert settings == (1, 3, "", None, None, "", None, None, "")
+    [device] = run(data_dir / "refurblog.db", f"SELECT {DEVICE_0007} FROM devices")
+    assert device == (None, None, 1, None)
+    assert not list(data_dir.glob("backups/*"))
+
+
+SETTINGS_0007 = (
+    "low_wait_days, high_wait_months, backup_folder, backup_tried_at, backup_ok_at, backup_problem, "
+    "email_tried_at, email_sent_on, email_problem"
+)
+DEVICE_0007 = "battery_percent, battery_on, remind, emailed_on"
+DAY = "2026-12-29"
+
+
+def save_raw(db, table, values):
+    """Change a row past every check of the app, so that only the database can refuse it."""
+    db.add(Settings(password_hash="hash", login_key="key", home_currency="EUR"))
+    db.add(Device(form_key="a", number="20261229-01", status="ready", type="laptop", model="E5430"))
+    db.commit()
+    changes = ", ".join(f"{column} = :{column}" for column in values)
+    db.execute(text(f"UPDATE {table} SET {changes}"), values)
+
+
+@pytest.mark.parametrize(("table", "wrong", "rule"), [
+    ("devices", {"battery_percent": 101, "battery_on": DAY}, "battery_percent"),
+    ("devices", {"battery_percent": -1, "battery_on": DAY}, "battery_percent"),
+    ("devices", {"battery_percent": 50}, "battery"),
+    ("devices", {"battery_on": DAY}, "battery"),
+    ("settings", {"low_wait_days": 0}, "low_wait_days"),
+    ("settings", {"low_wait_days": 31}, "low_wait_days"),
+    ("settings", {"high_wait_months": 0}, "high_wait_months"),
+    ("settings", {"high_wait_months": 13}, "high_wait_months"),
+])
+def test_database_refuses_impossible_reminders(db, table, wrong, rule):
+    with pytest.raises(IntegrityError, match=rf"CHECK constraint failed: ck_{table}_{rule}\n"):
+        save_raw(db, table, wrong)
+
+
+@pytest.mark.parametrize(("table", "values"), [
+    ("devices", {"battery_percent": 0, "battery_on": DAY}),
+    ("devices", {"battery_percent": 100, "battery_on": DAY}),
+    ("settings", {"low_wait_days": 1, "high_wait_months": 1}),
+    ("settings", {"low_wait_days": 30, "high_wait_months": 12}),
+])
+def test_database_takes_the_lowest_and_highest_numbers(db, table, values):
+    save_raw(db, table, values)
 
 
 def test_links_between_tables_are_enforced(old):

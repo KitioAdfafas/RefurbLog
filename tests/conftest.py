@@ -1,6 +1,8 @@
 import html
+import os
 import re
 import shutil
+import time
 from concurrent.futures import ThreadPoolExecutor
 from html.parser import HTMLParser
 from threading import Barrier
@@ -221,6 +223,27 @@ def migrations_up_to(newest, folder):
     return migrations
 
 
+@pytest.fixture(autouse=True)
+def nothing_real(tmp_path):
+    """Keep every test away from the real .env, the real data folder and real emails."""
+
+    def refuse(*_args, **_kwargs):
+        raise AssertionError("A test tried to send a real email")
+
+    # Not the monkeypatch of the test, because a test can undo that one before it ends.
+    with pytest.MonkeyPatch.context() as patch:
+        for name in list(os.environ):
+            if name.startswith(("REFURBLOG_SMTP_", "REFURBLOG_EMAIL_")):
+                patch.delenv(name)
+        patch.setenv("FLASK_SKIP_DOTENV", "1")
+        # Also for a program that a test starts. The folder is only made if a test uses it.
+        patch.setenv("REFURBLOG_DATA", str(tmp_path / "not-the-real-data"))
+        patch.setattr("refurblog.DEFAULT_DATA_DIR", tmp_path / "not-the-real-data")
+        patch.setattr("smtplib.SMTP", refuse)
+        patch.setattr("smtplib.SMTP_SSL", refuse)
+        yield
+
+
 @pytest.fixture
 def data_dir(tmp_path):
     folder = tmp_path / "data"
@@ -249,3 +272,14 @@ def owner(client):
     """The browser that did the first start, so it is logged in."""
     first_start(client)
     return client
+
+
+@pytest.fixture
+def in_skopje(monkeypatch):
+    """The server's clock is set to Skopje."""
+    monkeypatch.setenv("TZ", "Europe/Skopje")
+    time.tzset()
+    yield
+    # The test may have picked another zone with the same monkeypatch, so everything is undone first.
+    monkeypatch.undo()
+    time.tzset()
