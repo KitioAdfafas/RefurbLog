@@ -4,6 +4,7 @@ import re
 import shutil
 import time
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 from html.parser import HTMLParser
 from threading import Barrier
 
@@ -242,6 +243,36 @@ def nothing_real(tmp_path):
         patch.setattr("smtplib.SMTP", refuse)
         patch.setattr("smtplib.SMTP_SSL", refuse)
         yield
+
+
+@pytest.fixture(autouse=True)
+def no_jobs():
+    """No test makes a backup by itself, unless it asks for the scheduler. The app then runs like a second process."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr("refurblog.jobs.belongs_here", lambda: False)
+        yield
+
+
+@pytest.fixture
+def clock_at(monkeypatch):
+    """Sets the server's clock to this time and returns it, such as clock_at("2026-12-30 03:00")."""
+
+    def set_clock(text):
+        moment = datetime.fromisoformat(text).astimezone()
+        monkeypatch.setattr("refurblog.clock.now", lambda: moment)
+        return moment
+
+    return set_clock
+
+
+@pytest.fixture
+def nas(tmp_path, monkeypatch):
+    """A folder on a disk of its own, as far as the list of mounts says."""
+    folder, mounts = tmp_path / "nas", tmp_path / "mounts"
+    folder.mkdir()
+    mounts.write_text(f"/dev/disk / btrfs rw 0 0\nnas:/backups {folder} nfs rw 0 0\n")
+    monkeypatch.setattr("refurblog.backups.MOUNTS", mounts)
+    return folder
 
 
 @pytest.fixture

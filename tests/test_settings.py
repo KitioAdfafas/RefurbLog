@@ -1,6 +1,9 @@
 import re
+import shutil
+import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
+from threading import Event
 
 import pytest
 from conftest import (
@@ -9,6 +12,7 @@ from conftest import (
     add_lot,
     add_part,
     fields_in,
+    first_start,
     read_form,
     read_token,
     submit,
@@ -16,12 +20,20 @@ from conftest import (
 )
 from sqlalchemy import select
 
+from refurblog import create_app, jobs
+from refurblog.backups import NO_ANSWER, NOT_THERE, OTHER, OUTSIDE, WHOLE_PATH, choose_folder, make_backup
+from refurblog.clock import from_saved
 from refurblog.database import get_db, get_settings
 from refurblog.models import Cost, LastRate
 from refurblog.rates import remember_rate
 from refurblog.settings_page import settings_page_text
 from refurblog.settings_store import change_currency
 
+FOLDER = "/settings/backup-folder"
+BACKUP = "/settings/backup"
+OWN_DISK = "This folder is on this computer's own disk. If it should be a NAS, it is not connected right now."
+SAME_DISK = "This is on the same disk as your data. If that disk dies, both are lost."
+STUCK = "The backup has not finished. Is the disk or NAS connected? If it is, restart RefurbLog."
 WAITS = "/settings/reminders"
 CURRENCY = "/settings/currency"
 WRONG_DAYS = "Type a whole number from 1 to 30."
@@ -268,3 +280,351 @@ def test_page_text_for_another_form(app, owner):
         )
     assert "Something &lt;b&gt; else." in page and "Wrong." in page
     assert 'value="&lt;x&gt;"' in page and re.search(r'name="low_wait_days" value="1"', page)
+
+
+# Backups
+
+
+@pytest.fixture
+def late(clock_at):
+    """The app was started some days ago. It is asked for before `app`."""
+    return clock_at("2026-12-25 12:00")
+
+
+@pytest.fixture
+def hanging(monkeypatch):
+    """A NAS that stops answering in the middle of a backup, until `answer` is set. Also counts the backups."""
+    answer, days = Event(), []
+
+    def hang(data_dir, typed, day):
+        days.append(day)
+        assert answer.wait(20)
+        return make_backup(data_dir, typed, day)
+
+    monkeypatch.setattr(jobs, "make_backup", hang)
+    yield answer, days
+    answer.set()
+
+
+def text_of(page):
+    return words(page).replace("&#39;", "'")
+
+
+def backup_state(app):
+    with app.app_context():
+        saved = get_settings()
+        return saved.backup_folder, saved.backup_ok_at and from_saved(saved.backup_ok_at), saved.backup_problem
+
+
+def save_folder(client, folder, **more):
+    return submit(client, "/settings", to=FOLDER, backup_folder=str(folder), **more)
+
+
+def back_up_now(client):
+    return client.post(BACKUP, data=read_form(client, "/settings") | fields_in(client.get("/settings"), BACKUP).to_dict())
+
+
+def finished(app):
+    end = time.monotonic() + 20
+    while jobs.running_since(app):
+        assert time.monotonic() < end, "This took too long"
+        time.sleep(0.02)
+
+
+def test_backup_folder_is_saved(app, owner, data_dir, nas, clock_at):
+    assert fields_in(owner.get("/settings"), FOLDER)["backup_folder"] == ""
+    answer = save_folder(owner, f" {nas} ")
+    assert (answer.status_code, answer.location) == (302, "/settings#backups")
+    assert backup_state(app)[0] == str(nas)
+    page = owner.get("/settings")
+    assert fields_in(page, FOLDER)["backup_folder"] == str(nas) and SAME_DISK not in text_of(page)
+    jobs.run_backup(app, clock_at("2026-12-30 03:00"))
+    assert (nas / "refurblog-20261230.db").is_file() and not list(data_dir.glob("backups/refurblog-*"))
+    assert save_folder(owner, "").status_code == 302
+    assert backup_state(app)[0] == ""
+
+
+@pytest.mark.parametrize(("typed", "text"), [
+    ("backups", WHOLE_PATH), ("NAS/not-there", NOT_THERE), ("NAS/file", NOT_THERE), ("DATA", OUTSIDE),
+    ("DATA/photos", OUTSIDE), ("/x" * 600, "Use at most 1000 characters."), ("NAS/\0", None),
+])
+def test_backup_folder_with_a_mistake(app, owner, data_dir, tmp_path, nas, typed, text):
+    (nas / "file").touch()
+    old = tmp_path / "old"
+    old.mkdir()
+    save_folder(owner, old, own_disk=str(old))
+    typed = typed.replace("NAS", str(nas)).replace("DATA", str(data_dir))
+    page = save_folder(owner, typed)
+    assert page.status_code == 422 and (text or "The backup did not work.") in text_of(page)
+    if text:
+        assert fields_in(page, FOLDER)["backup_folder"] == typed
+    assert backup_state(app)[0] == str(old)
+    assert not (nas / "not-there").exists()
+
+
+def test_read_only_backup_folder(app, owner, nas):
+    nas.chmod(0o500)
+    page = save_folder(owner, nas)
+    nas.chmod(0o700)
+    assert page.status_code == 422 and "RefurbLog cannot write to the backup folder." in text_of(page)
+    assert backup_state(app)[0] == ""
+
+
+@pytest.mark.parametrize("hangs", ["_look_at_disk", "choose_folder"])
+def test_backup_folder_that_does_not_answer(app, owner, nas, monkeypatch, hangs):
+    answer = Event()
+    monkeypatch.setattr("refurblog.backups.ANSWER_WAIT", 0.1)
+    if hangs == "_look_at_disk":
+        monkeypatch.setattr(jobs, hangs, lambda *_args: answer.wait(20))
+    else:
+        monkeypatch.setattr("refurblog.backups._leave_mark", lambda *_args: answer.wait(20))
+    page = save_folder(owner, nas)
+    answer.set()
+    assert page.status_code == 422 and NO_ANSWER in text_of(page) and backup_state(app)[0] == ""
+
+
+def test_empty_mount_folder_asks_first(app, owner, nas, clock_at):
+    """The NAS is away, and somebody saves the folder again because of the warning."""
+    save_folder(owner, nas)
+    nas.rename(nas.with_name("away"))
+    nas.mkdir()
+    mounts = nas.with_name("mounts")
+    mounts.write_text(mounts.read_text().splitlines()[0])
+    page = save_folder(owner, nas)
+    assert page.status_code == 422 and OWN_DISK in text_of(page) and "Use it anyway" in page.text
+    assert not list(nas.iterdir())  # No mark, or the next backup would go here.
+    jobs.run_backup(app, clock_at("2026-12-30 03:00"))
+    assert not list(nas.iterdir()) and backup_state(app)[2] == NOT_THERE
+
+
+def test_folder_on_the_system_disk_asks_too(owner, tmp_path, data_dir, monkeypatch):
+    """The data can be on a disk of its own, and then a missing NAS leaves a folder on another one."""
+    folder, mounts = tmp_path / "mnt", tmp_path / "mounts"
+    folder.mkdir()
+    mounts.write_text(f"/dev/system / btrfs rw 0 0\n/dev/data {data_dir} ext4 rw 0 0\n")
+    monkeypatch.setattr("refurblog.backups.MOUNTS", mounts)
+    assert OWN_DISK in text_of(save_folder(owner, folder))
+    assert save_folder(owner, folder, own_disk=str(folder)).status_code == 302
+    assert SAME_DISK not in text_of(owner.get("/settings"))
+
+
+def test_local_folder_can_be_used_anyway(app, owner, tmp_path):
+    folder, other = tmp_path / "copies", tmp_path / "other"
+    folder.mkdir()
+    other.mkdir()
+    page = save_folder(owner, folder)
+    [answer] = re.findall(r'<button[^>]* name="own_disk" value="([^"]*)"', page.text)
+    assert answer == str(folder)
+    assert SAME_DISK not in text_of(page)  # That is about the folder that is saved, and not about this one.
+    # The answer is for this folder. If another one is typed now, it asks again.
+    assert OWN_DISK in text_of(save_folder(owner, other, own_disk=answer))
+    assert save_folder(owner, folder, own_disk=answer).status_code == 302
+    assert backup_state(app)[0] == str(folder) and SAME_DISK in text_of(owner.get("/settings"))
+
+
+def test_same_disk_is_said(owner):
+    assert SAME_DISK in text_of(owner.get("/settings"))
+
+
+@pytest.mark.parametrize("own_disk", [False, True])
+def test_folder_with_other_backups_asks(app, owner, tmp_path, nas, own_disk):
+    if own_disk:
+        nas.with_name("mounts").write_text("/dev/disk / btrfs rw 0 0\n")
+    other = tmp_path / "other"
+    other.mkdir()
+    create_app(other)
+    choose_folder(other, str(nas))
+    mark = (nas / ".refurblog-backups").read_bytes()
+    said = {"own_disk": str(nas)} if own_disk else {}
+    page = save_folder(owner, nas, **said)
+    assert page.status_code == 422 and OTHER in text_of(page)
+    assert "Use this folder from now on" in page.text and "Use it anyway" not in page.text
+    assert (nas / ".refurblog-backups").read_bytes() == mark and backup_state(app)[0] == ""
+    [answer] = re.findall(r'<button[^>]* name="take_over" value="([^"]*)"', page.text)
+    # The button sends the form as it is on this page.
+    form = fields_in(page, FOLDER).to_dict() | {"take_over": answer}
+    assert owner.post(FOLDER, data=form).status_code == 302
+    assert (nas / ".refurblog-backups").read_bytes() != mark and backup_state(app)[0] == str(nas)
+
+
+def test_back_up_now(app, owner, data_dir, clock_at, hanging):
+    answer, _ = hanging
+    clock_at("2026-12-30 14:05")
+    assert "Last backup: none yet" in text_of(owner.get("/settings"))
+    sent = back_up_now(owner)
+    assert (sent.status_code, sent.location) == (302, "/settings#backups")
+    page = owner.get("/settings")
+    assert "Backing up..." in text_of(page) and 'hx-trigger="every 2s"' in page.text
+    assert f'action="{BACKUP}"' not in page.text
+    answer.set()
+    finished(app)
+    page = owner.get("/settings")
+    assert "Last backup: today at 14:05" in text_of(page) and "hx-trigger" not in page.text
+    assert f'action="{BACKUP}"' in page.text
+    assert (data_dir / "backups" / "refurblog-20261230.db").is_file()
+    clock_at("2026-12-31 02:00")
+    assert "Last backup: yesterday at 14:05" in text_of(owner.get("/settings"))
+    clock_at("2027-01-01 02:00")
+    assert "Last backup: 30 December 2026 at 14:05" in text_of(owner.get("/settings"))
+
+
+def test_back_up_now_twice(app, owner, clock_at, hanging):
+    answer, days = hanging
+    clock_at("2026-12-30 14:05")
+    form = fields_in(owner.get("/settings"), BACKUP).to_dict()
+    owner.post(BACKUP, data=form)
+    owner.post(BACKUP, data=form)  # while the first one runs
+    answer.set()
+    finished(app)
+    clock_at("2026-12-30 14:05:20")
+    owner.post(BACKUP, data=form)  # The first one was very fast.
+    finished(app)
+    assert len(days) == 1
+    back_up_now(owner)  # A new tap on the new page does make one.
+    finished(app)
+    assert len(days) == 2
+    clock_at("2026-12-30 18:00")
+    owner.post(BACKUP, data=form)  # So does a page that was open for hours.
+    finished(app)
+    assert len(days) == 3
+
+
+def test_backup_problem_is_in_settings(app, owner, nas, clock_at):
+    clock_at("2026-12-30 14:00")
+    save_folder(owner, nas)
+    shutil.rmtree(nas)
+    back_up_now(owner)
+    finished(app)
+    page = text_of(owner.get("/settings"))
+    assert NOT_THERE in page and "Last backup: none yet" in page
+
+
+def test_restore_steps_are_in_settings(owner, data_dir, nas):
+    page = text_of(owner.get("/settings"))
+    assert "How to restore a backup" in page and "data-old/backups" in page and str(data_dir) in page
+    save_folder(owner, nas)
+    page = text_of(owner.get("/settings"))
+    assert "data-old/backups" not in page and "save the backup folder again" in page
+
+
+def test_nas_that_is_away_is_not_called_the_same_disk(app, owner, nas, clock_at):
+    save_folder(owner, nas)
+    nas.rename(nas.with_name("away"))
+    nas.mkdir()
+    mounts = nas.with_name("mounts")
+    mounts.write_text(mounts.read_text().splitlines()[0])
+    jobs.run_backup(app, clock_at("2026-12-30 03:00"))
+    page = text_of(owner.get("/settings"))
+    assert NOT_THERE in page and SAME_DISK not in page
+
+
+def test_same_disk_is_still_said_after_a_restart(app, owner, data_dir, tmp_path, clock_at):
+    folder = tmp_path / "copies"
+    folder.mkdir()
+    save_folder(owner, folder, own_disk=str(folder))
+    jobs.run_backup(app, clock_at("2026-12-30 03:00"))
+    second = create_app(data_dir)
+    jobs._first_look(second)  # What the scheduler does first. No backup is due.
+    assert jobs.is_on_same_disk(second, str(folder))
+
+
+def test_warning_on_the_dashboard(late, app, owner, nas, clock_at):
+    add_device(owner)
+    save_folder(owner, nas)
+    jobs.run_backup(app, clock_at("2026-12-27 03:00"))
+    assert "backup" not in text_of(owner.get("/"))
+    away = nas.rename(nas.with_name("away"))
+    jobs.run_backup(app, clock_at("2026-12-28 03:00"))
+    page = owner.get("/")
+    assert f"No backup since 27 December. {NOT_THERE} Open Settings" in text_of(page)
+    assert 'href="/settings#backups"' in page.text
+    # The search only loads the list again.
+    assert page.text.index("No backup since") < page.text.index('id="numbers"')
+    away.rename(nas)
+    jobs.run_backup(app, clock_at("2026-12-28 04:00"))
+    assert "backup" not in text_of(owner.get("/"))
+
+
+def test_warning_without_an_error(late, app, owner, clock_at):
+    add_device(owner)
+    jobs.run_backup(app, clock_at("2026-12-29 03:00"))
+    clock_at("2026-12-30 04:59")
+    assert "backup" not in text_of(owner.get("/"))
+    clock_at("2026-12-30 05:01")
+    for address in ("/", "/settings"):
+        assert "No backup since 29 December." in text_of(owner.get(address))
+
+
+def test_warning_without_devices(late, app, owner, nas, clock_at):
+    """An empty list can also be one where everything was deleted."""
+    save_folder(owner, nas)
+    shutil.rmtree(nas)
+    jobs.run_backup(app, clock_at("2026-12-28 03:00"))
+    assert NOT_THERE in text_of(owner.get("/"))
+
+
+def test_no_warning_on_a_new_install(clock_at, data_dir):
+    clock_at("2026-12-30 14:00")
+    client = create_app(data_dir).test_client()
+    first_start(client)
+    add_device(client)
+    for moment in ("2026-12-30 14:00", "2026-12-30 23:00", "2026-12-31 04:59"):
+        clock_at(moment)
+        assert "backup" not in text_of(client.get("/"))
+    clock_at("2026-12-31 05:00")
+    assert "There is no backup yet." in text_of(client.get("/"))
+
+
+def test_no_warning_right_after_the_password_was_set(data_dir, clock_at):
+    """The server was started the day before, so it ran at 03:00, but there was nothing to back up."""
+    clock_at("2026-12-29 20:00")
+    app = create_app(data_dir)
+    jobs.run_backup(app, clock_at("2026-12-30 08:59"))
+    clock_at("2026-12-30 09:00")
+    client = app.test_client()
+    first_start(client)
+    assert "backup" not in text_of(client.get("/"))
+
+
+def test_backup_that_hangs(late, app, owner, clock_at, hanging):
+    """The pages open, and after two hours they say what is going on."""
+    add_device(owner)
+    clock_at("2026-12-30 14:00")
+    back_up_now(owner)
+    assert "Backing up..." in text_of(owner.get("/settings")) and STUCK not in text_of(owner.get("/"))
+    clock_at("2026-12-30 16:00")
+    assert STUCK in text_of(owner.get("/")) and STUCK in text_of(owner.get("/settings"))
+    assert add_device(owner).status_code == 302  # Saving works too.
+
+
+def test_pages_never_touch_the_backup_folder(app, owner, nas, clock_at, monkeypatch):
+    add_device(owner)
+    save_folder(owner, nas)
+    clock_at("2026-12-30 14:00")
+
+    def touched(*_args, **_options):
+        raise AssertionError("A page looked at the backup folder")
+
+    for name in ("os.stat", "os.lstat", "os.open", "os.listdir", "os.scandir"):
+        real = getattr(__import__("os"), name[3:])
+        monkeypatch.setattr(
+            name, lambda path, *args, real=real, **options:
+            touched() if str(path).startswith(str(nas)) else real(path, *args, **options)
+        )
+    with pytest.raises(AssertionError):
+        nas.stat()
+    for address in ("/", "/settings", "/devices/1", "/parts", "/money"):
+        assert owner.get(address).status_code == 200
+
+
+def test_backups_need_the_password(app, owner, nas, monkeypatch):
+    monkeypatch.setattr(jobs, "make_backup", lambda *_args: pytest.fail("A stranger started a backup"))
+    save_folder(owner, nas)
+    stranger = app.test_client()
+    token = {"csrf_token": read_token(stranger.get("/login"))}
+    for address, fields in ((FOLDER, {"backup_folder": ""}), (BACKUP, {})):
+        assert stranger.post(address, data=token | fields).location == "/login"
+        assert owner.post(address, data=fields).status_code == 400  # without the token of the form
+        assert owner.get(address).status_code == 405
+    assert str(nas) not in stranger.get("/login").text and "backup" not in stranger.get("/login").text
+    assert backup_state(app) == (str(nas), None, "")

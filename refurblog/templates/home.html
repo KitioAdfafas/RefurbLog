@@ -15,6 +15,7 @@
 {% endif %}
 {% endblock %}
 {% block content %}
+{% include "_backup_warning.html" %}
 {# Every answer to the form below brings this again, so that its links keep the view. #}
 <div id="numbers">{% if has_any %}{% include "_numbers.html" %}{% endif %}</div>
 {% if has_devices %}

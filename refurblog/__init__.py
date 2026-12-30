@@ -9,6 +9,7 @@ from refurblog.checks import init_checks
 from refurblog.costs import init_costs
 from refurblog.database import get_db, init_database
 from refurblog.devices import init_devices
+from refurblog.jobs import start_jobs
 from refurblog.login import init_login
 from refurblog.lots import init_lots
 from refurblog.money_page import init_money_page
@@ -58,6 +59,7 @@ def create_app(data_dir: Path | None = None) -> Flask:
     init_login(app)
     with app.app_context():
         finish_deletes(get_db())
+    start_jobs(app, data_dir)
     return app
 
 

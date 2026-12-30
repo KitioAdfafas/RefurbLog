@@ -1,0 +1,59 @@
+{# The Backups box in Settings. It only shows what is saved, and never looks at the backup folder. #}
+{% from "_field_macros.html" import described, below with context %}
+<section class="card backups" id="backups">
+  <h2>Backups</h2>
+  {# While one is running, this part and the button load themselves again. The field stays as it was typed. #}
+  <div class="backup-state" id="backup-state"
+    {%- if backup.is_running %} hx-get="{{ url_for('settings_page.show') }}" hx-trigger="every 2s" hx-select="#backup-state" hx-select-oob="#back-up" hx-swap="outerHTML"{% endif %}>
+    {% if backup.warning %}
+    <p class="error">{{ backup.warning }}</p>
+    {% endif %}
+    {% if backup.is_running %}
+    <p>Backing up...</p>
+    <noscript><p class="hint">Reload the page to see when it is done.</p></noscript>
+    {% endif %}
+    <p>Last backup: {{ backup.last }}</p>
+    <p class="hint">Every night at {{ "%02d:00" % backup.hour }}. The last {{ backup.keep }} copies are kept.</p>
+  </div>
+  <form method="post" action="{{ url_for('settings_page.save_backup_folder') }}" autocomplete="off" novalidate>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    {% if typed.own_disk %}
+    <input type="hidden" name="own_disk" value="{{ typed.own_disk }}">
+    {% endif %}
+    <div class="field">
+      <label for="backup_folder">Folder</label>
+      <input type="text" id="backup_folder" name="backup_folder" value="{{ typed.backup_folder }}" autocomplete="off" autocapitalize="off" spellcheck="false"
+        {{- described("backup_folder", "yes") }}>
+      {{ below("backup_folder", "Empty means the folder “backups” with your data.") }}
+      {% if backup.on_same_disk and not errors.backup_folder %}
+      <p class="hint">This is on the same disk as your data. If that disk dies, both are lost.</p>
+      {% endif %}
+    </div>
+    <button class="button">Save folder</button>
+    {# Its value is the folder that it is about. If another one is typed now, the question comes again. #}
+    {% if typed.ask %}
+    <button class="button quiet" name="{{ typed.ask }}" value="{{ typed.backup_folder }}">
+      {{- "Use it anyway" if typed.ask == "own_disk" else "Use this folder from now on" -}}
+    </button>
+    {% endif %}
+  </form>
+  <div id="back-up">
+    {% if not backup.is_running %}
+    <form method="post" action="{{ url_for('settings_page.back_up') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="seen" value="{{ backup.last_try }}">
+      <button class="button quiet">Back up now</button>
+    </form>
+    {% endif %}
+  </div>
+  <details>
+    <summary>How to restore a backup</summary>
+    <p class="hint">HOW-TO-RESTORE.txt in the backup folder says the same.
+      {%- if backup.folder %} “This folder” is {{ backup.folder }}.{% endif %}</p>
+    <ol>
+      {% for step in backup.steps %}
+      <li>{{ step }}</li>
+      {% endfor %}
+    </ol>
+  </details>
+</section>

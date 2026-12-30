@@ -1,17 +1,31 @@
-"""The Settings page: the waiting times of the charging reminders, and the home currency."""
+"""The Settings page: the waiting times of the charging reminders, the backups, and the home currency."""
 
 import re
 
-from flask import Blueprint, Flask, Response, redirect, render_template, request, url_for
+from flask import Blueprint, Flask, Response, current_app, redirect, render_template, request, url_for
 
+from refurblog import clock
+from refurblog.backup_state import BACKUP_HOUR, last_backup_text
+from refurblog.backups import KEEP, BackupProblem, OtherBackups, restore_steps
 from refurblog.database import get_db, get_settings
-from refurblog.models import CURRENCIES, LOW_BATTERY
+from refurblog.jobs import (
+    OwnDisk,
+    backup_now,
+    data_dir_of,
+    is_on_same_disk,
+    last_try,
+    running_since,
+    save_folder,
+    warning_now,
+)
+from refurblog.models import CURRENCIES, LOW_BATTERY, Settings
 from refurblog.settings_store import change_currency, change_waits, currency_locked
 from refurblog.typed import Typed
 
 # The database has the same limits.
 MOST_DAYS = 30
 MOST_MONTHS = 12
+LONGEST_FOLDER = 1000
 
 settings_page = Blueprint("settings_page", __name__)
 
@@ -52,6 +66,32 @@ def save_currency():
     return redirect(url_for("settings_page.show"))
 
 
+@settings_page.post("/settings/backup-folder")
+def save_backup_folder():
+    """Check a backup folder and use it from now on. After a problem the old one stays."""
+    typed = Typed(request.form)
+    folder = typed.text("backup_folder", LONGEST_FOLDER)
+    if typed.errors:
+        return settings_page_text(typed.errors, _typed("backup_folder")), 422
+    # An answer only counts for the folder that the question was about.
+    own_disk, take_over = (request.form.get(name) == folder for name in ("own_disk", "take_over"))
+    try:
+        save_folder(current_app, folder, take_over, own_disk)
+    except BackupProblem as problem:
+        ask = {OwnDisk: "own_disk", OtherBackups: "take_over"}.get(type(problem), "")
+        shown = {"backup_folder": folder, "ask": ask, "own_disk": folder if own_disk else ""}
+        return settings_page_text({"backup_folder": problem.text}, shown), 422
+    return redirect(url_for("settings_page.show", _anchor="backups"))
+
+
+@settings_page.post("/settings/backup")
+def back_up():
+    """Start a backup now. The page then shows how it goes."""
+    # A thread cannot use the short name of the app, which only means something inside a request.
+    backup_now(current_app._get_current_object(), request.form.get("seen"))
+    return redirect(url_for("settings_page.show", _anchor="backups"))
+
+
 @settings_page.after_request
 def forget_forms(response: Response) -> Response:
     """The Back button then does not bring back old values."""
@@ -69,6 +109,7 @@ def settings_page_text(errors: dict | None = None, typed: dict | None = None, me
         "low_wait_days": settings.low_wait_days,
         "high_wait_months": settings.high_wait_months,
         "currency": settings.home_currency,
+        "backup_folder": settings.backup_folder,
     }
     return render_template(
         "settings.html",
@@ -78,7 +119,25 @@ def settings_page_text(errors: dict | None = None, typed: dict | None = None, me
         home=settings.home_currency,
         locked=currency_locked(get_db()),
         low_battery=LOW_BATTERY,
+        backup=_about_backups(settings),
     )
+
+
+def _about_backups(settings: Settings) -> dict:
+    """What the Backups box says. Nothing here looks at the backup folder, because a NAS can hang."""
+    folder = settings.backup_folder
+    steps = restore_steps(data_dir_of(current_app), folder)
+    return {
+        "folder": folder,
+        "warning": warning_now(current_app),
+        "is_running": running_since(current_app) is not None,
+        "last": last_backup_text(settings, clock.now()),
+        "last_try": last_try(settings),
+        "on_same_disk": is_on_same_disk(current_app, folder),
+        "hour": BACKUP_HOUR,
+        "keep": KEEP,
+        "steps": re.split(r"\n\d+\. ", steps)[1:],
+    }
 
 
 def _whole_number(typed: Typed, name: str, most: int) -> int:

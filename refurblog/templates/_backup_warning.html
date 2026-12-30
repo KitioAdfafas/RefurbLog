@@ -1,0 +1,9 @@
+{# Above the dashboard, but only if something is wrong with the backups. #}
+{% with text = backup_warning() %}
+{% if text %}
+<section class="warning backup-warning" aria-label="Warning">
+  <p>{{ text }}</p>
+  <a class="button quiet" href="{{ url_for('settings_page.show', _anchor='backups') }}">Open Settings</a>
+</section>
+{% endif %}
+{% endwith %}

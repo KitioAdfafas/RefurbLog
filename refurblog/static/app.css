@@ -1433,6 +1433,11 @@ html:has(.trouble:not([hidden])) {
   }
 }
 
+/* The dashboard is as wide as the window. */
+.backup-warning {
+  max-width: none;
+}
+
 /* The Settings page. */
 .settings-page {
   display: grid;
@@ -1454,9 +1459,50 @@ html:has(.trouble:not([hidden])) {
   width: 96px;
 }
 
+.backups form, .backup-state {
+  display: grid;
+  gap: 12px;
+}
+
+.backups form, #back-up {
+  min-width: 0;
+}
+
+.backups ol {
+  margin-top: 10px;
+}
+
+/* The buttons follow the field, and "Back up now" follows them. Without a button there is nothing to see. */
+#back-up:not(:has(form)) {
+  display: none;
+}
+
 @media (min-width: 900px) {
+  /* Beside all the other boxes. */
+  .settings-page .backups {
+    grid-row: span 2;
+  }
+
+  /* The whole box is one grid, so that the buttons of both forms are beside each other. */
+  .backups {
+    display: flex;
+    flex-wrap: wrap;
+  }
+
+  .backups > *, .backups form > * {
+    flex: 1 1 100%;
+  }
+
+  .backups form, #back-up:has(form) {
+    display: contents;
+  }
+
+  .backups form .button {
+    flex: none;
+  }
+
   .settings-page {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template: auto 1fr / minmax(0, 1fr) minmax(0, 1fr);
     align-items: start;
     max-width: 1040px;
   }

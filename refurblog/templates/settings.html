@@ -28,6 +28,7 @@
     {{ wait_field("high_wait_months", "Battery " ~ low_battery ~ "% or more, after", "months") }}
     <button class="button">Save</button>
   </form>
+  {% include "_settings_backups.html" %}
   {% if locked %}
   <section class="card">
     <h2>Home currency</h2>
