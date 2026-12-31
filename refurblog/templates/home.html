@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% set here = "pages.home" %}
 {% block title %}Devices{% endblock %}
 {% block search %}
 {% if has_devices %}
@@ -16,8 +17,13 @@
 {% endblock %}
 {% block content %}
 {% include "_backup_warning.html" %}
+{% if errors %}
+<p class="notice">Not saved yet. Check the messages below.</p>
+{% endif %}
 {# Every answer to the form below brings this again, so that its links keep the view. #}
 <div id="numbers">{% if has_any %}{% include "_numbers.html" %}{% endif %}</div>
+{# Outside of everything that the form below replaces, so a search leaves it alone. #}
+{% include "_reminders.html" %}
 {% if has_devices %}
 {# Everything typed or picked here loads the list again. Without JavaScript the Show button does. #}
 <form id="view" action="{{ url_for('pages.home') }}" hx-get="{{ url_for('pages.home') }}" hx-trigger="input delay:250ms, submit" hx-target="#list"

@@ -5,6 +5,7 @@ from pathlib import Path
 
 from flask import Flask
 
+from refurblog.battery import init_battery
 from refurblog.checks import init_checks
 from refurblog.costs import init_costs
 from refurblog.database import get_db, init_database
@@ -51,6 +52,7 @@ def create_app(data_dir: Path | None = None) -> Flask:
     init_lots(app)
     init_costs(app)
     init_parts(app)
+    init_battery(app)
     init_checks(app)
     init_photos(app)
     init_money_page(app)

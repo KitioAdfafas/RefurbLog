@@ -37,3 +37,15 @@
   {{ below(name, "") }}
 </div>
 {% endmacro %}
+
+{# How full a battery is now, with its unit and the button that saves it. After a mistake, you can type right away. #}
+{% macro battery_field(id, value, problem, button) %}
+<label for="{{ id }}">Battery now</label>
+<input type="text" id="{{ id }}" name="percent" value="{{ value or '' }}" autocomplete="off" inputmode="numeric"
+  {%- if problem %} aria-describedby="{{ id }}-error" aria-invalid="true" autofocus{% endif %}>
+<span aria-hidden="true">%</span>
+<button class="button">{{ button }}</button>
+{% if problem %}
+<p class="error" id="{{ id }}-error">{{ problem }}</p>
+{% endif %}
+{% endmacro %}

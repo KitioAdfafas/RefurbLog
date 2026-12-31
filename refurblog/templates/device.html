@@ -58,6 +58,7 @@
   {% include "_money_part.html" %}
   {% include "_part_list.html" %}
   {% include "_photos.html" %}
+  {% include "_battery.html" %}
   {% include "_checks.html" %}
   {% if can_be_for_parts(device) %}
   <a class="button quiet" href="{{ url_for('devices.for_parts', device_id=device.id) }}">Move to For parts</a>

@@ -42,6 +42,7 @@ def init_devices(app: Flask) -> None:
         device_text.price_text,
         device_text.lot_price,
         device_text.day_text,
+        device_text.short_day,
     ):
         app.add_template_filter(text)
     app.jinja_env.globals.update(

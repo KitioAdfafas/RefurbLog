@@ -955,6 +955,29 @@ dd {
   grid-area: 1 / 2;
 }
 
+/* How full the battery is, and the reminders of a device. */
+.battery-box {
+  display: grid;
+  gap: 12px;
+  scroll-margin-top: 12px;
+}
+
+/* A short number with its unit, and the button that saves it. */
+.battery-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+}
+
+.battery-form.field input {
+  width: 80px;
+}
+
+.battery-form .error {
+  flex: 1 1 100%;
+}
+
 /* The checkmarks and the test checklist. A tap may not move anything, so that the next one hits its button.
    That is why the date and the word Saved are in places that are always free. */
 .checks {
@@ -1091,6 +1114,16 @@ html:has(.trouble:not([hidden])) {
   #tested {
     flex: 1 0 100%;
   }
+
+  /* As wide as the box, or as the rest of the line. */
+  .battery-box .button {
+    flex: 1 0 auto;
+    min-width: 0;
+  }
+
+  .battery-box > form:not(.battery-form) {
+    display: flex;
+  }
 }
 
 @media (min-width: 900px) {
@@ -1101,7 +1134,7 @@ html:has(.trouble:not([hidden])) {
     max-width: 1040px;
   }
 
-  .device > dl, .device > .button, .device > .device-parts, .device > .photos, .device > .checks {
+  .device > dl, .device > .button, .device > .device-parts, .device > .photos, .device > .battery-box, .device > .checks {
     grid-column: 1 / -1;
   }
 
@@ -1144,6 +1177,10 @@ html:has(.trouble:not([hidden])) {
 
   .photos ul {
     grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+
+  .battery-box .button {
+    justify-self: start;
   }
 
   .photo-page {
@@ -1436,6 +1473,105 @@ html:has(.trouble:not([hidden])) {
 /* The dashboard is as wide as the window. */
 .backup-warning {
   max-width: none;
+}
+
+/* The devices that need charging, above the list. */
+.reminders {
+  gap: 4px;
+  padding: 14px 16px;
+}
+
+.reminders ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* The button stays at the right of the text. The field opens below both. */
+.due {
+  --button: 104px;
+  position: relative;
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  align-items: center;
+  gap: 0 10px;
+  padding: 8px calc(var(--button) + 12px) 8px 0;
+  border-top: 1px solid var(--line);
+}
+
+.due::before {
+  content: "!" / "";
+  grid-area: 1 / 1;
+  border-radius: 5px;
+  background: var(--amber);
+  font-weight: 700;
+  line-height: 22px;
+  text-align: center;
+}
+
+.due > * {
+  grid-column: 2;
+}
+
+.due .what {
+  align-content: center;
+  min-height: 44px;
+  font-weight: 600;
+  text-decoration-color: var(--border);
+  text-underline-offset: 3px;
+}
+
+.due strong {
+  font-weight: 500;
+}
+
+.charge {
+  grid-column: 1 / -1;
+  margin-right: calc(-12px - var(--button));
+}
+
+.charge summary {
+  position: absolute;
+  top: 8px;
+  right: 0;
+  width: var(--button);
+  padding: 0;
+}
+
+.charge summary::before {
+  content: none;
+}
+
+.charge form {
+  padding: 12px 0 6px;
+}
+
+@media (min-width: 900px) {
+  .reminders {
+    padding: 18px 22px;
+  }
+
+  .due {
+    grid-template-columns: 22px minmax(0, 1fr) 230px 210px;
+  }
+
+  .due > * {
+    grid-column: auto;
+  }
+
+  .due .charge {
+    grid-column: 1 / -1;
+  }
+
+  /* Below the button that opened it. */
+  .charge form {
+    justify-content: end;
+  }
+
+  .charge .error {
+    flex: none;
+    order: -1;
+  }
 }
 
 /* The Settings page. */

@@ -7,11 +7,12 @@ from flask import Blueprint, Flask, Response, render_template, request
 from flask_wtf.csrf import CSRFError
 from werkzeug.exceptions import HTTPException, InternalServerError, NotFound
 
-from refurblog.database import get_db, home_currency
+from refurblog.database import get_db, get_settings
 from refurblog.device_list import GROUPS, SORTS, arrange, bought_on, days_ago, in_list, read_view
 from refurblog.device_store import every_device, every_part, today
 from refurblog.models import Device
 from refurblog.money import money_text
+from refurblog.reminders import due_devices, due_on
 from refurblog.sums import DeviceSums, bar_parts, device_sums, four_numbers, is_unsold
 
 pages = Blueprint("pages", __name__)
@@ -44,11 +45,17 @@ class BarPart:
 @pages.get("/")
 def home():
     """The device list as it was searched, grouped and sorted, with one device open."""
+    return home_page()
+
+
+def home_page(refused: int | None = None, typed: dict | None = None, errors: dict | None = None) -> str:
+    """The dashboard. `refused` is the id of the device whose new percentage was not saved."""
     parts = every_part(get_db())
     everything = every_device(get_db(), parts)
     devices = in_list(everything)
     view = read_view(request.args)
-    currency = home_currency()  # Every call is one more read.
+    settings = get_settings()  # Every call is one more read.
+    currency = settings.home_currency
     sums = device_sums(devices, currency)
     # Nothing noted is not the same as a cost of 0.
     costs = {device_id: own.cost if own.lines else None for device_id, own in sums.items()}
@@ -60,6 +67,7 @@ def home():
     picked = asked if any(asked in group.devices for group in groups) else None
     opened = picked or (groups[0].devices[0] if groups else None)
     numbers = four_numbers(everything, currency, day, parts)
+    due = [(device, due_on(device, settings)) for device in due_devices(everything, settings, day)]
     return render_template(
         "home.html",
         has_devices=bool(devices),
@@ -75,6 +83,10 @@ def home():
         numbers=numbers,
         bar=tied_up_bar(devices, sums, opened, numbers.stock),
         today=day,
+        due=due,
+        refused=refused,
+        typed=typed or {},
+        errors=errors or {},
     )
 
 

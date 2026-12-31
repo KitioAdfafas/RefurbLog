@@ -1,0 +1,29 @@
+{# How full the battery was when the device was put away, and when to charge it. Uses device, typed and errors. #}
+{% from "_field_macros.html" import battery_field %}
+{% if can_remind(device) %}
+{% set noted = device.battery_percent is not none %}
+<section class="battery-box" id="battery">
+  <h2>Battery</h2>
+  {% if noted %}
+  <p>{{ device.battery_percent }}% on {{ device.battery_on | day_text }}</p>
+  {% endif %}
+  {% if not device.remind %}
+  <p>Reminders are off for this device.</p>
+  {% elif noted %}
+  <p>{{ device | charge_text }}</p>
+  {% else %}
+  <p>Put it away? Note how full the battery is, and RefurbLog reminds you to charge it.</p>
+  {% endif %}
+  <form class="field battery-form" method="post" action="{{ url_for('battery.charged', device_id=device.id) }}" autocomplete="off" novalidate>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    {{ battery_field("percent", typed.percent, errors.percent, "Charged" if noted else "Save") }}
+  </form>
+  {% if noted or not device.remind %}
+  <form method="post" action="{{ url_for('battery.remind', device_id=device.id) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="on" value="{{ '' if device.remind else 'yes' }}">
+    <button class="button quiet">Turn reminders {{ "off" if device.remind else "on" }}</button>
+  </form>
+  {% endif %}
+</section>
+{% endif %}

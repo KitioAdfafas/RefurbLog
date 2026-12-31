@@ -1,0 +1,39 @@
+{# The devices that need charging now. Charged opens the field, also without JavaScript.
+   Uses due, today, refused, typed and errors. #}
+{% from "_field_macros.html" import battery_field %}
+{% macro reminder(device, day) %}
+<li class="due">
+  <a class="what" href="{{ url_for('devices.show', device_id=device.id) }}">{{ device | device_name }}</a>
+  <span class="hint">{{ device.battery_percent }}% on {{ device.battery_on | short_day(today) }}</span>
+  <strong>Due {{ "today" if day == today else day | short_day(today) }}</strong>
+  {% set is_refused = device.id == refused %}
+  <details class="charge"{{ " open" if is_refused }}>
+    <summary class="button quiet">Charged<span class="unseen">, {{ device | device_name }}</span></summary>
+    <form class="field battery-form" method="post" action="{{ url_for('battery.charged', device_id=device.id) }}" autocomplete="off" novalidate>
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="from" value="dashboard">
+      {{ battery_field("percent-" ~ device.id, typed.percent if is_refused, errors.percent if is_refused, "Save") }}
+    </form>
+  </details>
+</li>
+{% endmacro %}
+{% if due %}
+<section class="card reminders">
+  <h2>Charge these</h2>
+  <ul>
+    {% for device, day in due[:3] %}
+    {{ reminder(device, day) }}
+    {% endfor %}
+  </ul>
+  {% if due[3:] %}
+  <details class="more"{{ " open" if refused in due[3:] | map(attribute="0.id") }}>
+    <summary>Show {{ due[3:] | length }} more</summary>
+    <ul>
+      {% for device, day in due[3:] %}
+      {{ reminder(device, day) }}
+      {% endfor %}
+    </ul>
+  </details>
+  {% endif %}
+</section>
+{% endif %}

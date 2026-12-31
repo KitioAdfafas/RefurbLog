@@ -113,3 +113,8 @@ def lot_price(lot: Lot) -> int | None:
 def day_text(day: date) -> str:
     """A date such as "24 December 2026"."""
     return f"{day.day} {day:%B %Y}"
+
+
+def short_day(day: date, today: date) -> str:
+    """A date such as "24 December". One in another year also says which year."""
+    return day_text(day) if day.year != today.year else f"{day.day} {day:%B}"

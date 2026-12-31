@@ -1,9 +1,9 @@
 """If a backup is due, and what the warning says. It only looks at what is saved, and never at the backup folder."""
 
-from datetime import date, datetime, timedelta
+from datetime import datetime, timedelta
 
 from refurblog.clock import from_saved, last_time
-from refurblog.device_text import day_text
+from refurblog.device_text import day_text, short_day
 from refurblog.models import Settings
 
 BACKUP_HOUR = 3
@@ -40,7 +40,7 @@ def backup_warning(
     good, night = _good_backup(settings, now), last_time(now, BACKUP_HOUR)
     if good and good >= night:
         return f"The last backup did not work. {problem}" if problem else ""
-    text = f"No backup since {_day(good.date(), now.date())}." if good else NONE_YET
+    text = f"No backup since {short_day(good.date(), now.date())}." if good else NONE_YET
     if problem:
         return f"{text} {problem}"
     # A new install has no backup to miss before its first night.
@@ -62,7 +62,3 @@ def _good_backup(settings: Settings, now: datetime) -> datetime | None:
     """The last backup that worked. One from the future was made while the clock was wrong, so it says nothing."""
     good = settings.backup_ok_at and from_saved(settings.backup_ok_at)
     return good if good and good <= now else None
-
-
-def _day(day: date, today: date) -> str:
-    return day_text(day) if day.year != today.year else f"{day.day} {day:%B}"
