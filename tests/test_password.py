@@ -80,6 +80,8 @@ def test_wrong_old_password(app, owner, old):
 
 
 def test_guessing_is_slowed_down(app, owner):
+    # The clock stands still. On a busy computer, the wait could already be 29 seconds otherwise.
+    app.extensions["refurblog_login_limiter"] = refurblog.login.LoginLimiter(clock=lambda: 0.0)
     before = saved(app)
     for _ in range(5):
         assert change(owner, old="wrong").status_code == 422
