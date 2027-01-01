@@ -1,0 +1,24 @@
+{# The Email box in Settings. The login comes from the environment, and only the address is shown. #}
+<section class="card email-box" id="email">
+  <h2>Email</h2>
+  {% if email.test_problem %}
+  <p class="error">The test email was not sent: {{ email.test_problem }}.</p>
+  {% elif email.test_sent %}
+  <p class="done">The test email was sent to {{ email.to }}.</p>
+  {% endif %}
+  {% if email.to %}
+  <p>Set up. Emails go to {{ email.to }}.</p>
+  {% if email.problem %}
+  <p class="error">The last email was not sent: {{ email.problem }}.{% if email.tries_again %} RefurbLog tries again every hour.{% endif %}</p>
+  {% endif %}
+  <p>Last email: {{ email.last }}</p>
+  <form method="post" action="{{ url_for('settings_page.send_test_email', _anchor='email') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button class="button quiet">Send test email</button>
+  </form>
+  {% elif email.gaps %}
+  <p>Not complete. {{ email.gaps }}</p>
+  {% else %}
+  <p>Not set up. Reminders still show on the dashboard. To get them by email too, add the login to the .env file and restart RefurbLog. The README says how.</p>
+  {% endif %}
+</section>

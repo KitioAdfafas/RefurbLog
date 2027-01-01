@@ -21,6 +21,7 @@
 <p class="notice">Not saved yet. Check the messages below.</p>
 {% endif %}
 <div class="settings-page">
+  <div class="settings-column">
   <form class="card form" method="post" action="{{ url_for('settings_page.save_waits') }}" autocomplete="off" novalidate>
     <h2>Charging reminders</h2>
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -28,6 +29,9 @@
     {{ wait_field("high_wait_months", "Battery " ~ low_battery ~ "% or more, after", "months") }}
     <button class="button">Save</button>
   </form>
+  {% include "_settings_email.html" %}
+  </div>
+  <div class="settings-column">
   {% include "_settings_backups.html" %}
   {% if locked %}
   <section class="card">
@@ -49,5 +53,6 @@
     <button class="button">Save</button>
   </form>
   {% endif %}
+  </div>
 </div>
 {% endblock %}

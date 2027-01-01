@@ -1,5 +1,7 @@
+import logging
 import re
 import shutil
+import smtplib
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
@@ -24,10 +26,10 @@ from refurblog import create_app, jobs
 from refurblog.backups import NO_ANSWER, NOT_THERE, OTHER, OUTSIDE, WHOLE_PATH, choose_folder, make_backup
 from refurblog.clock import from_saved
 from refurblog.database import get_db, get_settings
-from refurblog.models import Cost, LastRate
+from refurblog.models import Cost, Device, LastRate
 from refurblog.rates import remember_rate
 from refurblog.settings_page import settings_page_text
-from refurblog.settings_store import change_currency
+from refurblog.settings_store import change_currency, change_waits
 
 FOLDER = "/settings/backup-folder"
 BACKUP = "/settings/backup"
@@ -628,3 +630,151 @@ def test_backups_need_the_password(app, owner, nas, monkeypatch):
         assert owner.get(address).status_code == 405
     assert str(nas) not in stranger.get("/login").text and "backup" not in stranger.get("/login").text
     assert backup_state(app) == (str(nas), None, "")
+
+
+# Email
+
+
+TEST_EMAIL = "/settings/test-email"
+NOT_SET_UP = "Not set up. Reminders still show on the dashboard."
+NAMES = ("REFURBLOG_SMTP_HOST", "REFURBLOG_SMTP_USER", "REFURBLOG_SMTP_PASSWORD", "REFURBLOG_EMAIL_TO")
+
+
+def send_test_email(client):
+    return submit(client, "/settings", to=TEST_EMAIL)
+
+
+def email_state(app):
+    with app.app_context():
+        saved = get_settings()
+        return saved.email_sent_on, saved.email_tried_at, saved.email_problem
+
+
+def change_email(app, **values):
+    with app.app_context():
+        for name, value in values.items():
+            setattr(get_settings(), name, value)
+        get_db().commit()
+
+
+def test_email_box_says_what_is_missing(owner, monkeypatch):
+    page = owner.get("/settings")
+    assert NOT_SET_UP in text_of(page) and TEST_EMAIL not in page.text
+    monkeypatch.setenv("REFURBLOG_SMTP_HOST", "smtp.example.com")
+    monkeypatch.setenv("REFURBLOG_SMTP_USER", "me@example.com")
+    monkeypatch.setenv("REFURBLOG_SMTP_PASSWORD", "mail-secret")
+    page = owner.get("/settings")
+    assert "Not complete. REFURBLOG_EMAIL_TO is missing in the .env file." in text_of(page)
+    assert TEST_EMAIL not in page.text and NOT_SET_UP not in text_of(page)
+    monkeypatch.delenv("REFURBLOG_SMTP_USER")
+    monkeypatch.delenv("REFURBLOG_SMTP_PASSWORD")
+    assert (
+        "Not complete. REFURBLOG_SMTP_USER, REFURBLOG_SMTP_PASSWORD and REFURBLOG_EMAIL_TO are missing in the .env file."
+        in text_of(owner.get("/settings"))
+    )
+    for name in NAMES:
+        monkeypatch.setenv(name, "x@example.com")
+    page = owner.get("/settings")
+    assert "Set up. Emails go to x@example.com." in text_of(page) and "Last email: none yet" in text_of(page)
+    assert f'action="{TEST_EMAIL}#email"' in page.text and "mail-secret" not in page.text
+    monkeypatch.setenv("REFURBLOG_SMTP_PORT", "abc")
+    page = owner.get("/settings")
+    assert "Not complete. REFURBLOG_SMTP_PORT has to be a number, such as 587." in text_of(page)
+
+
+def test_last_email_and_its_problem(app, owner, mail_server, clock_at):
+    change_email(app, email_sent_on=date(2026, 12, 27))
+    page = text_of(owner.get("/settings"))
+    assert "Last email: 27 December 2026" in page and "not sent" not in page
+    change_email(app, email_problem="the mail server did not accept the login")
+    problem = "The last email was not sent: the mail server did not accept the login."
+    again = "RefurbLog tries again every hour."
+    page = text_of(owner.get("/settings"))
+    assert problem in page and again not in page  # Nothing is due any more, so nothing is tried.
+    add_device(owner)
+    clock_at("2027-01-01 12:00")
+    with app.app_context():
+        device = get_db().get(Device, 1)
+        device.battery_percent, device.battery_on = 35, date(2026, 12, 31)
+        get_db().commit()
+    assert f"{problem} {again}" in text_of(owner.get("/settings"))
+
+
+def test_send_test_email(app, owner, mail_server):
+    add_device(owner)
+    page = send_test_email(owner)
+    assert page.status_code == 200 and "The test email was sent to you@example.com." in text_of(page)
+    [message] = mail_server.emails
+    assert message["Subject"] == "RefurbLog: test email" and message["To"] == "you@example.com"
+    assert "Dell" not in message.get_content()
+    assert email_state(app) == (None, None, "")
+    with app.app_context():
+        assert get_db().get(Device, 1).emailed_on is None
+
+
+def test_working_test_email_lets_the_failed_one_go_out(app, owner, mail_server, clock_at):
+    add_device(owner)
+    with app.app_context():
+        device = get_db().get(Device, 1)
+        device.battery_percent, device.battery_on = 35, date(2026, 12, 31)
+        get_db().commit()
+    mail_server.works_for = 0
+    jobs.run_email(app, clock_at("2027-01-01 09:00"))
+    assert email_state(app)[2] == "the mail server did not answer"
+    mail_server.works_for = None
+    page = send_test_email(owner)
+    assert "The last email was not sent" not in text_of(page) and email_state(app) == (None, None, "")
+    jobs.run_email(app, clock_at("2027-01-01 09:02"))
+    assert [message["Subject"] for message in mail_server.emails] == [
+        "RefurbLog: test email", "RefurbLog: 1 device to charge",
+    ]
+
+
+def test_test_email_while_the_database_is_locked(app, owner, mail_server, monkeypatch, caplog):
+    """It was sent, so the page must not say that something went wrong."""
+    def locked(*_args):
+        raise RuntimeError("database is locked")
+
+    monkeypatch.setattr(jobs, "start_change", locked)
+    page = send_test_email(owner)
+    assert page.status_code == 200 and "The test email was sent to" in text_of(page)
+    assert len(mail_server.emails) == 1 and "database is locked" in caplog.text
+
+
+def test_test_email_that_fails(app, owner, mail_server, caplog):
+    caplog.set_level(logging.DEBUG)
+    change_email(app, email_problem="the mail server did not answer")
+    before = email_state(app)
+    mail_server.fails["login"] = smtplib.SMTPAuthenticationError(535, b"An answer with a secret")
+    page = send_test_email(owner)
+    assert page.status_code == 502
+    assert "The test email was not sent: the mail server did not accept the login." in text_of(page)
+    assert email_state(app) == before
+    assert "SMTPAuthenticationError 535" in caplog.text
+    assert "secret" not in caplog.text and "Traceback" not in caplog.text
+
+
+def test_saving_works_while_a_test_email_is_sent(app, owner, mail_server):
+    """A slow mail server must not keep the database busy."""
+    mail_server.meanwhile = lambda: change_waits_now(app)
+    assert send_test_email(owner).status_code == 200
+    assert settings(app)[:2] == (5, 6)
+
+
+def change_waits_now(app):
+    with app.app_context():
+        change_waits(get_db(), 5, 6)
+
+
+def test_test_email_without_a_setup(owner):
+    page = send_test_email(owner)
+    assert page.status_code == 409 and NOT_SET_UP in text_of(page)
+
+
+def test_test_email_needs_the_password(app, owner, mail_server):
+    stranger = app.test_client()
+    token = {"csrf_token": read_token(stranger.get("/login"))}
+    assert stranger.post(TEST_EMAIL, data=token).location == "/login"
+    assert owner.post(TEST_EMAIL).status_code == 400  # without the token of the form
+    assert owner.get(TEST_EMAIL).status_code == 405
+    assert mail_server.steps == [] and "you@example.com" not in stranger.get("/login").text

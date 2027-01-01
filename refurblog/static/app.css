@@ -1575,9 +1575,13 @@ html:has(.trouble:not([hidden])) {
 }
 
 /* The Settings page. */
-.settings-page {
+.settings-page, .settings-column {
   display: grid;
   gap: 16px;
+}
+
+.settings-column {
+  min-width: 0;
 }
 
 .settings-page .form {
@@ -1595,9 +1599,17 @@ html:has(.trouble:not([hidden])) {
   width: 96px;
 }
 
-.backups form, .backup-state {
+.backups form, .backup-state, .email-box form {
   display: grid;
   gap: 12px;
+}
+
+.email-box p {
+  overflow-wrap: anywhere;
+}
+
+.email-box .done {
+  font-weight: 600;
 }
 
 .backups form, #back-up {
@@ -1614,11 +1626,6 @@ html:has(.trouble:not([hidden])) {
 }
 
 @media (min-width: 900px) {
-  /* Beside all the other boxes. */
-  .settings-page .backups {
-    grid-row: span 2;
-  }
-
   /* The whole box is one grid, so that the buttons of both forms are beside each other. */
   .backups {
     display: flex;
@@ -1638,7 +1645,7 @@ html:has(.trouble:not([hidden])) {
   }
 
   .settings-page {
-    grid-template: auto 1fr / minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     align-items: start;
     max-width: 1040px;
   }

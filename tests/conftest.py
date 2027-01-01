@@ -5,6 +5,7 @@ import shutil
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
+from email.message import EmailMessage
 from html.parser import HTMLParser
 from threading import Barrier
 
@@ -18,6 +19,7 @@ from refurblog.models import Device, Lot
 from refurblog.updates import MIGRATIONS
 
 PASSWORD = "a long password"
+MAIL_PASSWORD = "mail-secret-1234"
 
 
 def read_token(page):
@@ -213,6 +215,60 @@ def all_at_once(app, jobs):
         return list(pool.map(work, jobs))
 
 
+class MailServer:
+    """Stands in for the mail server. It keeps what it gets, and fails where a test wants it to."""
+
+    def __init__(self):
+        self.emails: list[EmailMessage] = []
+        self.steps = []  # everything that was asked of it, such as "login"
+        self.connections = []  # how each connection was made
+        self.fails = {}  # the error for a step, such as {"login": SMTPAuthenticationError(535, b"No")}
+        self.works_for = None  # It stops answering after this many emails.
+        self.meanwhile = lambda: None  # what happens while an email is on its way
+
+    def connect(self, kind, host, port, timeout, context=None):
+        self.connections.append({"kind": kind, "host": host, "port": port, "timeout": timeout, "context": context})
+        self.step("connect")
+        return MailConnection(self)
+
+    def step(self, name):
+        self.steps.append(name)
+        if name in self.fails:
+            raise self.fails[name]
+
+
+class MailConnection:
+    """What smtplib gives for one connection, as far as RefurbLog uses it."""
+
+    def __init__(self, server):
+        self.server = server
+        self.sock = self
+
+    def settimeout(self, seconds):
+        self.server.connections[-1][f"limit after {self.server.steps[-1]}"] = seconds
+
+    def starttls(self, context):
+        self.server.connections[-1]["context"] = context
+        self.server.step("starttls")
+
+    def login(self, user, password):
+        self.server.connections[-1]["login"] = (user, password)
+        self.server.step("login")
+
+    def send_message(self, message):
+        self.server.step("send")
+        self.server.meanwhile()
+        if self.server.works_for is not None and len(self.server.emails) >= self.server.works_for:
+            raise TimeoutError("timed out")
+        self.server.emails.append(message)
+
+    def quit(self):
+        self.server.step("quit")
+
+    def close(self):
+        self.server.steps.append("close")
+
+
 def migrations_up_to(newest, folder):
     """A folder with the updates up to this one, to make a database the way an older RefurbLog did."""
     migrations = folder / f"migrations-{newest}"
@@ -243,6 +299,22 @@ def nothing_real(tmp_path):
         patch.setattr("smtplib.SMTP", refuse)
         patch.setattr("smtplib.SMTP_SSL", refuse)
         yield
+
+
+@pytest.fixture
+def mail_server(monkeypatch):
+    """Email is set up, and this server gets what is sent."""
+    server = MailServer()
+    for name, value in {
+        "REFURBLOG_SMTP_HOST": "smtp.example.com",
+        "REFURBLOG_SMTP_USER": "me@example.com",
+        "REFURBLOG_SMTP_PASSWORD": MAIL_PASSWORD,
+        "REFURBLOG_EMAIL_TO": "you@example.com",
+    }.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr("smtplib.SMTP", lambda *args, **options: server.connect("SMTP", *args, **options))
+    monkeypatch.setattr("smtplib.SMTP_SSL", lambda *args, **options: server.connect("SMTP_SSL", *args, **options))
+    return server
 
 
 @pytest.fixture(autouse=True)

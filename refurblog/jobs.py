@@ -1,7 +1,8 @@
-"""Runs the nightly backup, and the one that is asked for in Settings.
+"""Runs the nightly backup, the one that is asked for in Settings, and the daily email with the reminders.
 
-The scheduler only looks every minute. If a backup is due is in the database, so a late minute, a restart or a second
-process never makes one more. A lock keeps two from running at the same time.
+The scheduler only looks every minute. If a backup or an email is due is in the database, so a late minute, a restart
+or a second process never makes one more. Each has its own lock, which keeps two from running at the same time, and its
+own thread, so a NAS that hangs does not stop the email.
 """
 
 import fcntl
@@ -10,7 +11,7 @@ import os
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from functools import partial
 from pathlib import Path
 from threading import Event, Thread
@@ -20,6 +21,7 @@ from apscheduler.schedulers.background import BackgroundScheduler
 from flask import Flask
 from flask.cli import ScriptInfo
 from flask.helpers import get_debug_flag
+from sqlalchemy import select
 
 from refurblog import backups, clock
 from refurblog.backup_state import backup_due, backup_warning
@@ -36,12 +38,19 @@ from refurblog.backups import (
 from refurblog.clock import from_saved, to_saved
 from refurblog.database import get_db, get_settings
 from refurblog.device_store import start_change
-from refurblog.models import Settings
+from refurblog.mail import MailProblem, read_setup, send
+from refurblog.models import Device, Settings
+from refurblog.reminder_mail import email_text, email_waits, waiting_devices
 
 LOCK_FILE = ".backup.lock"
+EMAIL_LOCK_FILE = ".email.lock"
 LOOK_EVERY = timedelta(minutes=1)
 DOUBLE_TAP = timedelta(minutes=1)
 OWN_DISK = "This folder is on this computer's own disk. If it should be a NAS, it is not connected right now."
+
+TEST_ACCEPT_LIMIT = 60  # seconds, because a page waits for it
+TEST_SUBJECT = "RefurbLog: test email"
+TEST_TEXT = "This is a test email from RefurbLog. Your charging reminders will come to this address.\n"
 
 logger = logging.getLogger(__name__)
 
@@ -59,14 +68,33 @@ class Result:
     problem: str
 
 
+@dataclass(frozen=True)
+class DueEmail:
+    """An email with reminders. `charged` has the percentage and its date for the id of every device in it."""
+
+    subject: str
+    text: str
+    charged: dict[int, tuple[int, date]]
+
+
+@dataclass(frozen=True)
+class EmailResult:
+    """How sending this email went. The problem is empty if it worked."""
+
+    email: DueEmail
+    tried: datetime
+    problem: str
+
+
 @dataclass
 class Jobs:
-    """What this process knows about the backups, besides what is saved."""
+    """What this process knows about the backups and emails, besides what is saved."""
 
     data_dir: Path
     started_at: datetime  # From here on it could make backups, so there was a password too.
     scheduler: BackgroundScheduler | None = None
     unsaved: Result | None = None  # from while the database could not be written to
+    unsaved_email: EmailResult | None = None  # the same for an email
     same_disk: dict[str, bool] = field(default_factory=dict)  # for a folder that was typed, if it was looked up
 
 
@@ -87,7 +115,10 @@ class Scheduler(BackgroundScheduler):
 
 
 def start_jobs(app: Flask, data_dir: Path) -> None:
-    """Look every minute if a backup is due. The first look is right away, and the start does not wait for it."""
+    """Look every minute if a backup or an email is due.
+
+    The first look is right away, and the start does not wait for it.
+    """
     jobs = Jobs(data_dir, clock.now())
     app.extensions["refurblog_jobs"] = jobs
     app.add_template_global(partial(warning_now, app), "backup_warning")
@@ -153,6 +184,48 @@ def run_backup(
     finally:
         if has_begun:
             has_begun.set()
+
+
+def run_email(app: Flask, now: datetime, starting: bool = False) -> None:
+    """Send the daily email if something is due, and save how it went. This never raises an error."""
+    jobs = _jobs(app)
+    try:
+        if _due_email(app, now, starting) is None:
+            return
+        with alone(jobs.data_dir / EMAIL_LOCK_FILE) as is_free:
+            email = _due_email(app, now, starting) if is_free else None  # Another one may have sent it by now.
+            setup, _ = read_setup(os.environ)
+            if email is None or setup is None:
+                return
+            problem = ""
+            try:
+                send(setup, email.subject, email.text)
+            except MailProblem as error:
+                problem = error.text
+            jobs.unsaved_email = EmailResult(email, now, problem)
+            _save_email_result(app)
+    except Exception:
+        logger.exception("Something went wrong around an email.")
+
+
+def send_test(app: Flask) -> None:
+    """Send a test email, or raise a MailProblem. It does not count as the email of today.
+
+    If it worked, an email that failed is tried again within a minute.
+    """
+    setup, _ = read_setup(os.environ)
+    if setup is None:
+        raise MailProblem("email is not set up")
+    send(setup, TEST_SUBJECT, TEST_TEXT, TEST_ACCEPT_LIMIT)
+    try:
+        with app.app_context():
+            db = get_db()
+            start_change(db, Settings, 1)
+            settings = get_settings()
+            settings.email_tried_at, settings.email_problem = None, ""
+            db.commit()
+    except Exception:  # It was sent all the same. An email that failed then waits for its normal hour.
+        logger.exception("The result of the test email could not be saved.")
 
 
 def backup_now(app: Flask, seen: str | None = None) -> None:
@@ -245,11 +318,17 @@ def _jobs(app: Flask) -> Jobs:
 
 
 def _look(app: Flask) -> None:
-    """One look of the scheduler. It never waits for a backup, so the next one is always on time."""
-    _in_background(run_backup, app, clock.now())
+    """One look of the scheduler. It never waits for a backup or an email, so the next one is always on time."""
+    _in_background(_look_for_both, app, clock.now())
+
+
+def _look_for_both(app: Flask, now: datetime) -> None:
+    _in_background(run_email, app, now)
+    run_backup(app, now)
 
 
 def _first_look(app: Flask) -> None:
+    _in_background(run_email, app, clock.now(), starting=True)
     run_backup(app, clock.now(), starting=True)
     with app.app_context():
         settings = get_settings()
@@ -316,6 +395,49 @@ def _save_result(app: Flask) -> None:
                     settings.backup_ok_at = to_saved(result.tried)
             db.commit()
     jobs.unsaved = None
+
+
+def _due_email(app: Flask, now: datetime, starting: bool) -> DueEmail | None:
+    """The email that has to go out now, or None. Nothing is read from the database any more once this returns."""
+    _save_email_result(app)
+    if read_setup(os.environ)[0] is None:
+        return None
+    with app.app_context():
+        settings = get_settings()
+        if settings is None or email_waits(settings, now, starting):  # Without settings, nobody has set a password yet.
+            return None
+        devices = waiting_devices(get_db(), settings, now.astimezone().date())
+        if not devices:
+            return None
+        sent = {device.id: (device.battery_percent, device.battery_on) for device in devices}
+        return DueEmail(*email_text(devices), sent)
+
+
+def _save_email_result(app: Flask) -> None:
+    """Save how the last email went. If that does not work, the next look does it before anything else.
+
+    So an email that was sent never goes out again.
+    """
+    jobs = _jobs(app)
+    result = jobs.unsaved_email
+    if result is None:
+        return
+    day = result.tried.astimezone().date()
+    with app.app_context():
+        db = get_db()
+        if start_change(db, Settings, 1):
+            settings = get_settings()
+            settings.email_tried_at = to_saved(result.tried)
+            settings.email_problem = result.problem
+            if not result.problem:
+                settings.email_sent_on = day
+                for device in db.scalars(select(Device).where(Device.id.in_(result.email.charged))):
+                    # If it was charged in the meantime, this email was about the time before that.
+                    if (device.battery_percent, device.battery_on) == result.email.charged[device.id]:
+                        device.emailed_on = day
+            db.commit()
+    if jobs.unsaved_email is result:  # Another thread can have a newer one by now.
+        jobs.unsaved_email = None
 
 
 def _look_up_disk(jobs: Jobs, typed: str) -> None:

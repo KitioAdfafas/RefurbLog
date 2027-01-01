@@ -1,5 +1,6 @@
-"""The Settings page: the waiting times of the charging reminders, the backups, and the home currency."""
+"""The Settings page: the waiting times of the charging reminders, the emails, the backups, and the home currency."""
 
+import os
 import re
 
 from flask import Blueprint, Flask, Response, current_app, redirect, render_template, request, url_for
@@ -8,6 +9,7 @@ from refurblog import clock
 from refurblog.backup_state import BACKUP_HOUR, last_backup_text
 from refurblog.backups import KEEP, BackupProblem, OtherBackups, restore_steps
 from refurblog.database import get_db, get_settings
+from refurblog.device_text import day_text
 from refurblog.jobs import (
     OwnDisk,
     backup_now,
@@ -16,9 +18,12 @@ from refurblog.jobs import (
     last_try,
     running_since,
     save_folder,
+    send_test,
     warning_now,
 )
+from refurblog.mail import PORT, MailProblem, read_setup
 from refurblog.models import CURRENCIES, LOW_BATTERY, Settings
+from refurblog.reminder_mail import waiting_devices
 from refurblog.settings_store import change_currency, change_waits, currency_locked
 from refurblog.typed import Typed
 
@@ -92,6 +97,19 @@ def back_up():
     return redirect(url_for("settings_page.show", _anchor="backups"))
 
 
+@settings_page.post("/settings/test-email")
+def send_test_email():
+    """Send a test email and say how it went."""
+    setup, _ = read_setup(os.environ)
+    if setup is None:  # The page was open since before a restart.
+        return settings_page_text(), 409
+    try:
+        send_test(current_app)
+    except MailProblem as problem:
+        return settings_page_text(test_email={"test_problem": problem.text}), 502
+    return settings_page_text(test_email={"test_sent": True})
+
+
 @settings_page.after_request
 def forget_forms(response: Response) -> Response:
     """The Back button then does not bring back old values."""
@@ -99,10 +117,13 @@ def forget_forms(response: Response) -> Response:
     return response
 
 
-def settings_page_text(errors: dict | None = None, typed: dict | None = None, message: str = "") -> str:
+def settings_page_text(
+    errors: dict | None = None, typed: dict | None = None, message: str = "", test_email: dict | None = None
+) -> str:
     """The whole page. Every field that is not in `typed` shows what is saved.
 
     `errors` has a message for every field with a mistake, and `message` is shown above everything.
+    `test_email` says how the test email went.
     """
     settings = get_settings()
     saved = {
@@ -119,8 +140,33 @@ def settings_page_text(errors: dict | None = None, typed: dict | None = None, me
         home=settings.home_currency,
         locked=currency_locked(get_db()),
         low_battery=LOW_BATTERY,
+        email=_about_email(settings) | (test_email or {}),
         backup=_about_backups(settings),
     )
+
+
+def _about_email(settings: Settings) -> dict:
+    """What the Email box says. The password stays out of it."""
+    setup, missing = read_setup(os.environ)
+    return {
+        "to": setup.to if setup else "",
+        "gaps": _gaps_text(missing),
+        "last": day_text(settings.email_sent_on) if settings.email_sent_on else "none yet",
+        "problem": settings.email_problem,
+        "tries_again": bool(settings.email_problem and waiting_devices(get_db(), settings, clock.now().date())),
+    }
+
+
+def _gaps_text(missing: list[str]) -> str:
+    """What is missing in the .env file, or wrong with it, in whole sentences."""
+    sentences = []
+    *most, last = [name for name in missing if name != PORT] or [""]
+    if last:
+        names = f"{', '.join(most)} and {last} are" if most else f"{last} is"
+        sentences.append(f"{names} missing in the .env file.")
+    if PORT in missing:
+        sentences.append(f"{PORT} has to be a number, such as 587.")
+    return " ".join(sentences)
 
 
 def _about_backups(settings: Settings) -> dict:
