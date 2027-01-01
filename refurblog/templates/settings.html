@@ -53,6 +53,13 @@
     <button class="button">Save</button>
   </form>
   {% endif %}
+  <section class="card" id="password">
+    <h2>Password</h2>
+    {% if request.args.password == "changed" %}
+    <p role="status"><strong>The new password is set. Every other phone and PC has to log in again.</strong></p>
+    {% endif %}
+    <a class="button quiet" href="{{ url_for('login.change_password') }}">Change password</a>
+  </section>
   </div>
 </div>
 {% endblock %}

@@ -2,6 +2,10 @@
 {% block title %}Log in{% endblock %}
 {% block content %}
 <h1>Log in</h1>
+{# This browser was logged in, and did not log out by itself. #}
+{% if session.login_key and not g.logged_in %}
+<p class="notice">The password was changed. Log in with the new one.</p>
+{% endif %}
 <form class="card form" method="post" action="{{ url_for('login.login', next=target if target != '/' else none) }}">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 

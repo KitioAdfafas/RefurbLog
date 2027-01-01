@@ -14,6 +14,7 @@ def make_engine(db_file: Path, foreign_keys: bool = True) -> Engine:
     engine = create_engine(
         URL.create("sqlite", database=str(db_file)),
         connect_args={"autocommit": False},
+        hide_parameters=True,  # An error goes to the log, and the values can be a password hash or a serial number.
         poolclass=NullPool,
     )
 

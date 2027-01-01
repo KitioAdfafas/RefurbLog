@@ -31,6 +31,7 @@ from refurblog.database import get_db, get_settings
 from refurblog.models import CURRENCIES, Settings
 
 SHORTEST_PASSWORD = 8
+NOT_RIGHT = "That password is not right."
 
 # The only pages that open without the password.
 PUBLIC = {"static", "login.start", "login.login"}
@@ -100,11 +101,7 @@ def start():
 
     password = request.form.get("password", "")
     currency = request.form.get("currency", "")
-    errors = {}
-    if problem := password_problem(password):
-        errors["password"] = problem
-    elif one_form(password) != one_form(request.form.get("again", "")):
-        errors["again"] = "The two passwords are not the same."
+    errors = new_password_errors(password, request.form.get("again", ""))
     if currency not in CURRENCIES:
         errors["currency"] = "Pick your home currency."
     if errors:
@@ -139,16 +136,55 @@ def login_page():
     # The count belongs to this password, so a new one can be used right away.
     guesser = f"{request.remote_addr} {settings.login_key}"
     if wait := limiter.start_try(guesser):
-        error = f"Too many wrong passwords. Try again in {in_words(wait)}."
-        return render_template("login.html", target=target, error=error), 429
+        return render_template("login.html", target=target, error=too_many_text(wait)), 429
     # A photo may be shrunk right now, and then the password waits. Nobody could save with a read open that long.
     get_db().rollback()
     if not is_password(settings, request.form.get("password", "")):
-        error = "That password is not right."
-        return render_template("login.html", target=target, error=error), 422
+        return render_template("login.html", target=target, error=NOT_RIGHT), 422
     limiter.right_password(guesser)
     log_in(settings)
     return redirect(target)
+
+
+@login.route("/settings/password", methods=["GET", "POST"])
+def change_password():
+    """Change the password. This browser stays logged in, and every other one has to log in again."""
+    if request.method != "POST":
+        return _password_page({})
+    password = request.form.get("password", "")
+    # These say nothing about the old password, so they are no guess.
+    if errors := new_password_errors(password, request.form.get("again", "")):
+        return _password_page(errors), 422
+
+    db, settings = get_db(), get_settings()
+    if settings.login_key != session.get("login_key"):
+        return _was_changed()
+    # It keeps its values without the database, so that no read is open while a password waits or is hashed.
+    db.expunge(settings)
+    db.rollback()
+    limiter = current_app.extensions["refurblog_login_limiter"]
+    # Guesses on the login page count too.
+    guesser = f"{request.remote_addr} {settings.login_key}"
+    if wait := limiter.start_try(guesser):
+        return _password_page({"old_password": too_many_text(wait)}), 429
+    if not is_password(settings, request.form.get("old_password", "")):
+        return _password_page({"old_password": NOT_RIGHT}), 422
+    limiter.right_password(guesser)
+    changed = replace_password(password, settings.login_key)
+    if changed is None:
+        return _was_changed()
+    # Only the key is new, so that a form in another tab of this browser can still be sent.
+    session["login_key"] = changed.login_key
+    return redirect(url_for("settings_page.show", password="changed", _anchor="password"))
+
+
+def _was_changed() -> Response:
+    """Another browser was faster, or this is a double tap. What was saved first counts, and logs out this browser."""
+    return redirect(url_for("login.login"))
+
+
+def _password_page(errors: dict[str, str]) -> str:
+    return render_template("password.html", errors=errors, shortest=SHORTEST_PASSWORD)
 
 
 @login.post("/logout")
@@ -173,14 +209,25 @@ def new_password():
         confirmation_prompt="New password again",
         value_proc=usable_password,
     )
+    replace_password(password)
+    click.echo("The new password is set. Every phone and PC has to log in again.")
+
+
+def replace_password(password: str, old_key: str | None = None) -> Settings | None:
+    """Save a new password, which logs out every browser. No read may be open.
+
+    With `old_key`, this only works while that is still the login key, and returns None if it is not.
+    Otherwise it returns the new password and login key, which are saved by then.
+    """
     # Hash first, it takes a moment. Then only write, so SQLite waits if the app is saving.
     changed = Settings()
     set_password(changed, password)
-    get_db().execute(
-        update(Settings).values(password_hash=changed.password_hash, login_key=changed.login_key)
-    )
+    change = update(Settings).values(password_hash=changed.password_hash, login_key=changed.login_key)
+    if old_key is not None:
+        change = change.where(Settings.login_key == old_key)
+    found = get_db().execute(change).rowcount
     get_db().commit()
-    click.echo("The new password is set. Every phone and PC has to log in again.")
+    return changed if found else None
 
 
 def usable_password(password: str) -> str:
@@ -252,6 +299,20 @@ class LoginLimiter:
         """Forget the wrong tries from this address."""
         with self._lock:
             self._tries.pop(address, None)
+
+
+def too_many_text(wait: int) -> str:
+    """What to say after too many wrong passwords."""
+    return f"Too many wrong passwords. Try again in {in_words(wait)}."
+
+
+def new_password_errors(password: str, again: str) -> dict[str, str]:
+    """The message for each of the two fields with a mistake."""
+    if problem := password_problem(password):
+        return {"password": problem}
+    if one_form(password) != one_form(again):
+        return {"again": "The two passwords are not the same."}
+    return {}
 
 
 def password_problem(password: str) -> str | None:
