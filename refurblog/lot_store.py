@@ -39,14 +39,9 @@ def add_lot(
     """Save a new lot and return its id. The same form sent twice adds one lot."""
     _check(values, devices)
     db.rollback()
-    lot = Lot(**values, form_key=form_key)
     try:
-        db.add(lot)
-        db.flush()
+        lot = new_lot(db, values, devices, status, got_on, form_key)
         lot_id = lot.id
-        if _already_added(db, devices, form_key):
-            raise LotChanged  # The lot of this form was deleted in the meantime, but its devices stayed.
-        _save_devices(db, lot, devices, status, got_on, form_key)
         if _has_price(lot, devices):
             remember_rate(db, lot.currency, lot.rate)
         db.commit()
@@ -60,6 +55,21 @@ def add_lot(
         db.rollback()
         raise
     return lot_id
+
+
+def new_lot(
+    db: Session, values: dict, devices: list[LotDevice], status: str, got_on: date | None, form_key: str
+) -> Lot:
+    """Add a lot with its devices. Raises LotChanged or SaleDoesNotFit if one of them cannot be in it."""
+    _check(values, devices)
+    lot = Lot(**values, form_key=form_key)
+    db.add(lot)
+    db.flush()
+    if _already_added(db, devices, form_key):
+        raise LotChanged  # The lot of this form was deleted in the meantime, but its devices stayed.
+    _save_devices(db, lot, devices, status, got_on, form_key)
+    db.flush()
+    return lot
 
 
 def change_lot(

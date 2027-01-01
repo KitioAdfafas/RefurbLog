@@ -1,18 +1,16 @@
 """The pages to sell a device, to undo that, and to note what you expect to sell it for."""
 
-from collections.abc import Mapping
-from datetime import date
-
 from flask import Blueprint, Flask, Response, abort, redirect, render_template, request, url_for
 
 from refurblog.database import get_db, home_currency
 from refurblog.device_store import SaleDoesNotFit, today
 from refurblog.device_text import both_text, month_text
-from refurblog.models import CURRENCIES, EXPECTED_COLUMNS, PICK_STATUSES, Device
+from refurblog.models import EXPECTED_COLUMNS, PICK_STATUSES, Device
 from refurblog.money import gain_text, money_text, rate_text
+from refurblog.sale_form import read_expected, read_sale
 from refurblog.sale_store import SaleChanged, sale_state, sell_device, set_expected, undo_sale
 from refurblog.sums import device_sums, is_unsold
-from refurblog.typed import NO_AMOUNT, Typed
+from refurblog.typed import Typed
 
 # The biggest id SQLite knows. A longer one is simply an unknown address.
 sales = Blueprint("sales", __name__, url_prefix="/devices/<int(max=9223372036854775807):device_id>")
@@ -35,7 +33,7 @@ def sell(device_id: int):
         return _sale_page(device, _sale_fields(device), {})
     if not _can_be_sold(device):
         return _sale_page(device, {}, {}), 422
-    values, errors = _read_sale(request.form, home_currency(), device.got_on)
+    values, errors = read_sale(request.form, home_currency(), device.got_on)
     if errors:
         return _sale_page(device, _typed("sold_on"), errors), 422
     try:
@@ -45,7 +43,7 @@ def sell(device_id: int):
     except SaleDoesNotFit:
         # The device was changed in this very moment, so now the page can say why.
         device = _device_or_404(device_id)
-        errors = _read_sale(request.form, home_currency(), device.got_on)[1] if _can_be_sold(device) else {}
+        errors = read_sale(request.form, home_currency(), device.got_on)[1] if _can_be_sold(device) else {}
         return _sale_page(device, _typed("sold_on"), errors), 422
 
 
@@ -79,7 +77,7 @@ def expected(device_id: int):
     if request.method != "POST":
         cents, currency, rate = (getattr(device, name) for name in EXPECTED_COLUMNS)
         return _expected_page(device, _price_fields(cents, currency, rate), {})
-    values, errors = _read_expected(request.form, home_currency())
+    values, errors = read_expected(request.form, home_currency())
     if errors:
         return _expected_page(device, _typed(), errors), 422
     return _show(device_id, set_expected(get_db(), device_id, values))
@@ -126,37 +124,6 @@ def _sale_fields(device: Device) -> dict[str, str]:
 def _typed(*more: str) -> dict[str, str]:
     """What was typed in each field, to show it again after a mistake."""
     return {name: request.form.get(name, "") for name in ("price", "currency", "rate", "rate_for", *more)}
-
-
-def _read_sale(form: Mapping[str, str], home: str, got_on: date) -> tuple[dict, dict]:
-    """The sale, and a message for every field with a mistake. With messages, nothing may be saved."""
-    typed = Typed(form)
-    currency = typed.pick("currency", CURRENCIES, "Pick a currency.")
-    values = {
-        "sold_cents": typed.money("price"),
-        "sold_currency": currency,
-        "sold_rate": typed.rate("rate", currency, home),
-        "sold_on": typed.day("sold_on", "Type the date you sold it."),
-    }
-    if values["sold_cents"] is None:
-        typed.errors.setdefault("price", NO_AMOUNT)
-    if values["sold_on"] and values["sold_on"] < got_on:
-        typed.errors.setdefault("sold_on", "This is before the date you got it.")
-    return values, typed.errors
-
-
-def _read_expected(form: Mapping[str, str], home: str) -> tuple[dict, dict]:
-    """The same for the expected price, which may be empty."""
-    typed = Typed(form)
-    if not typed.text("price"):
-        return dict.fromkeys(EXPECTED_COLUMNS), {}
-    currency = typed.pick("currency", CURRENCIES, "Pick a currency.")
-    values = {
-        "expected_cents": typed.money("price"),
-        "expected_currency": currency,
-        "expected_rate": typed.rate("rate", currency, home),
-    }
-    return values, typed.errors
 
 
 def _sale_page(device: Device, typed: dict, errors: dict, changed: bool = False) -> str:

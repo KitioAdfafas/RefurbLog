@@ -4,6 +4,8 @@ As in device_store, every function ends the read that is still open and then sta
 Each returns False if the device is gone.
 """
 
+from datetime import date
+
 from sqlalchemy.orm import Session
 
 from refurblog.device_store import set_values, start_change, today
@@ -15,9 +17,9 @@ class BatteryDoesNotFit(ValueError):
     """The device has no reminders any more, for example because it was sold in the meantime."""
 
 
-def set_battery(db: Session, device_id: int, percent: int) -> bool:
-    """Save the percentage with today's date. That starts the timer again, also for the emails."""
-    return _change(db, device_id, {"battery_percent": percent, "battery_on": today(), "emailed_on": None})
+def set_battery(db: Session, device_id: int, percent: int, day: date | None = None) -> bool:
+    """Save the percentage with this date, or with today's. That starts the timer again, also for the emails."""
+    return _change(db, device_id, {"battery_percent": percent, "battery_on": day or today(), "emailed_on": None})
 
 
 def set_remind(db: Session, device_id: int, on: bool) -> bool:

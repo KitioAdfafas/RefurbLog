@@ -23,10 +23,8 @@ def add_cost(
     for table, row_id in ((Device, device_id), (Lot, lot_id)):
         if row_id is not None and not start_change(db, table, row_id):
             return None
-    cost = Cost(**values, form_key=form_key, device_id=device_id, lot_id=lot_id)
     try:
-        db.add(cost)
-        db.flush()
+        cost = new_cost(db, values, form_key, device_id, lot_id)
         cost_id = cost.id  # After the commit this would be one more read, which could fail.
         remember_rate(db, cost.currency, cost.rate)
         db.commit()
@@ -37,6 +35,16 @@ def add_cost(
             raise
         return first
     return cost_id
+
+
+def new_cost(
+    db: Session, values: dict, form_key: str, device_id: int | None = None, lot_id: int | None = None
+) -> Cost:
+    """Add a cost to this device or lot, or a general one without either."""
+    cost = Cost(**values, form_key=form_key, device_id=device_id, lot_id=lot_id)
+    db.add(cost)
+    db.flush()
+    return cost
 
 
 def change_cost(db: Session, cost_id: int, values: dict) -> bool:

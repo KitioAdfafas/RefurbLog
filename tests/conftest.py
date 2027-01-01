@@ -15,7 +15,7 @@ from werkzeug.datastructures import MultiDict
 
 from refurblog import create_app
 from refurblog.database import get_db, get_settings
-from refurblog.models import Device, Lot
+from refurblog.models import PICK_STATUSES, Device, Lot, Part
 from refurblog.updates import MIGRATIONS
 
 PASSWORD = "a long password"
@@ -290,7 +290,7 @@ def nothing_real(tmp_path):
     # Not the monkeypatch of the test, because a test can undo that one before it ends.
     with pytest.MonkeyPatch.context() as patch:
         for name in list(os.environ):
-            if name.startswith(("REFURBLOG_SMTP_", "REFURBLOG_EMAIL_")):
+            if name.startswith(("REFURBLOG_SMTP_", "REFURBLOG_EMAIL_")) or name == "REFURBLOG_DEMO":
                 patch.delenv(name)
         patch.setenv("FLASK_SKIP_DOTENV", "1")
         # Also for a program that a test starts. The folder is only made if a test uses it.
@@ -375,6 +375,81 @@ def owner(client):
     """The browser that did the first start, so it is logged in."""
     first_start(client)
     return client
+
+
+@pytest.fixture
+def full(client, app):
+    """An app with something of everything, filled in through its pages by the browser that is logged in."""
+    mkd = {"currency": "MKD", "rate": "61.5", "rate_for": "MKD"}
+    usd = {"currency": "USD", "rate": "1.08", "rate_for": "USD"}
+
+    def saved_by(answer):
+        assert answer.status_code == 302, words(answer)
+
+    def step(part_id, page, **fields):
+        address = f"/parts/{part_id}/{page}"
+        saved_by(client.post(address, data=read_form(client, address) | fields))
+
+    def part(name, **fields):
+        saved_by(add_part(client, name=name, **fields))
+        with app.app_context():
+            return get_db().scalar(select(func.max(Part.id)))
+
+    def moved(name):
+        """A part that was inside device 2, went straight into device 3 and then into stock."""
+        part_id = part(name, kind="ram", where="installed", device="2")
+        step(part_id, "take-out", price="922.50", device="3", **mkd)
+        step(part_id, "take-out", price="12.34", currency="EUR", device="")
+        return part_id
+
+    saved_by(first_start(client))
+    # Devices 1 to 4 and 5 to 7.
+    saved_by(add_lot(client, note="Кирилица, \"quotes\"\nand a second line"))
+    saved_by(add_lot(client, ["iPhone 11", "Galaxy Tab", "No price yet"], ["1845", "922.50", ""], name="Phones",
+                     bought_from="Market", mode="each", price="", row_type=["phone", "tablet", "laptop"], **mkd))
+    # Devices 8 to 16.
+    for status in PICK_STATUSES:
+        saved_by(add_device(
+            client, model=f"Single {status}", brand="HP", status=status, price="33.33", bought_on="2026-12-20",
+            serial="00123", cpu="i5-1135G7", ram_gb="16", drive_type="ssd", drive_gb="240", condition="working",
+            grade="B", charger="no", battery_health="78", note="=1+1", **usd,
+        ))
+    # Devices 17 to 20.
+    for model, more in (("Sold in EUR", {}), ("Sold in MKD", mkd), ("Sold for parts", {}), ("For parts", {})):
+        saved_by(add_device(client, model=model, price="30", **{"currency": "EUR"} | more))
+    saved_by(change_status(client, 10, status="on_the_way"))
+    saved_by(submit(client, "/devices/11/expected", price="150", **mkd))
+
+    for owner, more in (("/lots/1", {}), ("/lots/2", usd), ("/devices/1", mkd), ("/devices/17", {}), ("/money", {})):
+        saved_by(add_cost(client, owner, price="20.01", note="Paid in cash", **more))
+
+    part("To order for stock", shop_url="shop.com/battery")
+    part("To order", device="1", price="35")
+    part("Ordered", where="ordered", device="2", price="1000", **mkd)
+    part("Arrived", where="here", device="3", price="9.99")
+    part("In stock", kind="drive", where="here", price="25", **usd)
+    part("Was inside", kind="screen", where="installed", device="4", health="weak")
+    bought = part("Bought and put in", kind="drive", where="here", price="25", **usd)
+    step(bought, "put-in", device="1")
+    moved("Moved, in stock")
+    step(moved("Moved, installed"), "put-in", device="4")
+    step(moved("Moved, sold"), "sale", price="10", **usd)
+    step(moved("Moved, thrown away"), "throw-away")
+
+    for device_id, item, result in ((1, "powers_on", "pass"), (1, "screen", "fail"), (5, "imei", "pass")):
+        saved_by(submit(client, f"/devices/{device_id}", to=f"/devices/{device_id}/checks/{item}", result=result))
+    for item in ("screen", "usb"):
+        saved_by(submit(client, "/devices/1", to=f"/devices/1/checks/{item}/note", note="One is loose"))
+    saved_by(submit(client, "/devices/1", to="/devices/1/marks/vents", done="yes"))
+    saved_by(submit(client, "/devices/1", to="/devices/1/battery", percent="55"))
+    saved_by(submit(client, "/devices/4", to="/devices/4/remind", on="no"))
+
+    for device_id in (19, 20):
+        address = f"/devices/{device_id}/for-parts"
+        saved_by(client.post(address, data=read_form(client, address)))
+    for device_id, more in ((2, {}), (17, {}), (18, {"price": "7380"} | mkd), (19, usd)):
+        saved_by(sell(client, device_id, **more))
+    return app
 
 
 @pytest.fixture

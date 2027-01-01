@@ -1,6 +1,7 @@
-"""Backs up and updates the database when RefurbLog starts."""
+"""Backs up and updates the database when RefurbLog starts. An import makes its own copy here too."""
 
 import os
+import re
 import sqlite3
 from contextlib import closing
 from datetime import datetime
@@ -61,6 +62,31 @@ def copy_database(db_file: Path, target: Path) -> None:
         raise
 
 
+def copy_before(db_file: Path, backup_dir: Path, what: str) -> Path:
+    """Copy the database into the backup folder before something changes it, and return the copy.
+
+    `what` is "before-update" or "before-import", and the name of the copy starts with it.
+    """
+    backup_dir.mkdir(mode=0o700, exist_ok=True)
+    # Copies that were cut off, for example by a power cut, are of no use.
+    for leftover in backup_dir.glob(f"{what}-*.db.partial*"):
+        leftover.unlink()
+    backup = _unused_name(backup_dir, what)
+    copy_database(db_file, backup)
+    return backup
+
+
+def keep_newest(backup_dir: Path, what: str, keep: int) -> None:
+    """Delete all but the newest copies of copy_before with this `what`. Any other file stays."""
+    copies = []
+    for file in backup_dir.iterdir():
+        # Two in the same second differ in the number at the end, and 10 comes after 9.
+        if match := re.fullmatch(rf"{re.escape(what)}-([0-9]{{8}}-[0-9]{{6}})(?:-([0-9]+))?\.db", file.name):
+            copies.append((match[1], int(match[2] or 1), file))
+    for *_, file in sorted(copies, reverse=True)[keep:]:
+        file.unlink(missing_ok=True)
+
+
 def _update(config: Config, scripts: ScriptDirectory, db_file: Path, backup_dir: Path) -> None:
     versions, has_tables = _read_state(db_file, backup_dir)
     if versions == set(scripts.get_heads()):
@@ -104,12 +130,7 @@ def _is_damage(error: BaseException | None) -> bool:
 
 def _save_backup(db_file: Path, backup_dir: Path) -> Path:
     try:
-        backup_dir.mkdir(mode=0o700, exist_ok=True)
-        # Copies that were cut off, for example by a power cut, are of no use.
-        for leftover in backup_dir.glob("before-update-*.db.partial*"):
-            leftover.unlink()
-        backup = _unused_name(backup_dir)
-        copy_database(db_file, backup)
+        return copy_before(db_file, backup_dir, "before-update")
     except (OSError, sqlite3.Error) as error:
         if _is_damage(error):
             steps = [
@@ -126,12 +147,11 @@ def _save_backup(db_file: Path, backup_dir: Path) -> Path:
             "RefurbLog could not save a backup, so it did not start the update. Nothing was changed.",
             steps,
         ) from error
-    return backup
 
 
-def _unused_name(backup_dir: Path) -> Path:
+def _unused_name(backup_dir: Path, what: str) -> Path:
     """A name with the date and time. It gets a number if an older backup has the same name."""
-    name = f"before-update-{datetime.now():%Y%m%d-%H%M%S}"
+    name = f"{what}-{datetime.now():%Y%m%d-%H%M%S}"
     backup = backup_dir / f"{name}.db"
     numbers = count(2)
     while backup.exists():

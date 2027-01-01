@@ -44,11 +44,8 @@ def add_part(db: Session, values: dict, form_key: str) -> int | None:
     device_id = values.get("device_id")
     if device_id is not None and not start_change(db, Device, device_id):
         return None
-    part = Part(**values, form_key=form_key)
     try:
-        _check_new(part, db.get(Device, device_id) if device_id is not None else None)
-        db.add(part)
-        db.flush()
+        part = new_part(db, values, form_key)
         part_id = part.id  # After the commit this would be one more read, which could fail.
         if part.price_cents is not None:
             remember_rate(db, part.currency, part.rate)
@@ -63,6 +60,28 @@ def add_part(db: Session, values: dict, form_key: str) -> int | None:
         db.rollback()
         raise
     return part_id
+
+
+def new_part(db: Session, values: dict, form_key: str) -> Part:
+    """Add a part. Raises PartDoesNotFit if it cannot start like this."""
+    part = Part(**values, form_key=form_key)
+    _check_new(part, db.get(Device, part.device_id) if part.device_id is not None else None)
+    db.add(part)
+    db.flush()
+    return part
+
+
+def put_history(db: Session, part: Part, moves: list[dict], now: dict) -> None:
+    """Give a new part every move it made, and the place where it is now.
+
+    Each move has a device_id, taken_on and PRICE, the oldest first. `now` has state, state_on, device_id,
+    buyer_told and SOLD. Raises PartDoesNotFit if the other functions here could never lead to this.
+    """
+    _check_history(db, part, moves, now)
+    for move in moves:
+        part.moves.append(PartMove(device_id=move["device_id"], taken_on=move["taken_on"], **_only_price(move)))
+    set_values(part, {name: now[name] for name in ("state", "state_on", "device_id", "buyer_told", *SOLD)})
+    db.flush()
 
 
 def change_part(db: Session, part_id: int, values: dict, seen: str) -> bool:
@@ -323,8 +342,54 @@ def _check_new(part: Part, device: Device | None) -> None:
         raise PartDoesNotFit
     if device is not None:
         _check_not_sold(device)
-        if part.state in NOT_IN_YET and device.status == "for_parts":
-            raise PartDoesNotFit
+        if part.state in NOT_IN_YET:
+            _check_not_in_pile(device)
+
+
+def _check_history(db: Session, part: Part, moves: list[dict], now: dict) -> None:
+    """Raise PartDoesNotFit if a part cannot have made these moves and then be where it is now."""
+    state, device_id, has_price = now["state"], now["device_id"], part.price_cents is not None
+    sale = [now[name] is not None for name in SOLD]
+    fits = all(sale) if state == "sold" else not any(sale)
+    if state in NOT_IN_YET:
+        # It was never in a device. Only one to order can be without a price.
+        fits = fits and not moves and (has_price or state == "to_order")
+    if state in ("arrived", "installed") or (state == "thrown_away" and (moves or not has_price)):
+        fits = fits and device_id is not None
+    if state in ("in_stock", "sold"):
+        # Without a price it came out of a device, and that gave it one.
+        fits = fits and device_id is None and bool(moves or has_price)
+    if not fits:
+        raise PartDoesNotFit
+    if state in NOT_IN_YET and device_id is not None:
+        device = _device(db, device_id)
+        _check_not_sold(device)
+        _check_not_in_pile(device)
+    if state == "thrown_away" and device_id is not None:
+        device = _device(db, device_id)
+        # From stock it is the last one it came out of. Any other one had the part inside first.
+        if moves and device_id != moves[-1]["device_id"]:
+            _check_can_take_parts(device)
+    stops = [move["device_id"] for move in moves] + ([device_id] if state == "installed" else [])
+    for place, stop in enumerate(stops):
+        device = _device(db, stop)
+        if place or has_price:
+            _check_can_take_parts(device)
+        else:
+            _check_not_sold(device)  # It was inside already, also if that one is not here yet.
+
+
+def _device(db: Session, device_id: int) -> Device:
+    device = db.get(Device, device_id)
+    if device is None:
+        raise PartDoesNotFit
+    return device
+
+
+def _check_not_in_pile(device: Device) -> None:
+    """A device in the For parts pile gets no more parts."""
+    if device.status == "for_parts":
+        raise PartDoesNotFit
 
 
 def _check_not_sold(device: Device) -> None:
@@ -334,8 +399,9 @@ def _check_not_sold(device: Device) -> None:
 
 
 def _check_can_take_parts(device: Device | None) -> None:
-    if device is None or device.number is None or device.status == "for_parts":
+    if device is None or device.number is None:
         raise PartDoesNotFit
+    _check_not_in_pile(device)
     _check_not_sold(device)
 
 

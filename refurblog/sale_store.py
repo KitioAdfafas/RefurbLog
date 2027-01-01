@@ -4,7 +4,7 @@ As in device_store, every function ends the read that is still open and then sta
 """
 
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, object_session
 
 from refurblog.device_store import (
     SaleDoesNotFit,
@@ -30,6 +30,19 @@ def sell_device(db: Session, device_id: int, sale: dict, seen: str | None = None
     Raises SaleDoesNotFit if the device has no number or no price yet, or came after the sale.
     """
     return _change(db, device_id, {name: sale[name] for name in SALE_COLUMNS} | {"status": "sold"}, seen=seen)
+
+
+def put_sale(device: Device, sale: dict) -> None:
+    """Give a device this sale, or another one than it had. Parts that are not in it yet stay with you.
+
+    One in the For parts pile stays there. Raises SaleDoesNotFit as sell_device does.
+    """
+    if device.sold_on is None:
+        release_parts(device)
+    status = "for_parts" if device.status == "for_parts" else "sold"
+    set_values(device, {name: sale[name] for name in SALE_COLUMNS} | {"status": status})
+    check_sale(device)
+    object_session(device).flush()
 
 
 def undo_sale(db: Session, device_id: int, status: str, seen: str | None = None) -> bool:
@@ -82,13 +95,14 @@ def _change(
     [currency, rate] = [name for name in values if name.endswith(("_currency", "_rate"))]
     old_rate = getattr(device, currency), getattr(device, rate)
     try:
-        if device.sold_on is None and values.get("sold_on"):
-            release_parts(device)
-        if only_sold:
-            for part in device.parts:
-                part.buyer_told = False
-        set_values(device, values)
-        check_sale(device)
+        if values.get("sold_on"):
+            put_sale(device, values)
+        else:
+            if only_sold:
+                for part in device.parts:
+                    part.buyer_told = False
+            set_values(device, values)
+            check_sale(device)
         # An old amount keeps its old rate, which must not become the last one again.
         if values[currency] is not None and (values[currency], values[rate]) != old_rate:
             remember_rate(db, values[currency], values[rate])

@@ -2,16 +2,22 @@
 
 Every function first ends the read that the login check left open, and then starts with a write.
 That way SQLite lets saves at the same moment wait for each other instead of failing.
+
+The functions that start with new_, put_ or keep_, here and in the other stores, are the exception. They work
+inside a transaction that is already open, so that many of them can be saved together. They never commit, roll
+back or remember a rate. After an error, the caller has to roll back. Lists that were read before, such as the
+parts of a device, are only right again after expire_all.
 """
 
 import hashlib
+import re
 from collections import defaultdict
-from datetime import date
+from datetime import date, datetime
 
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session, joinedload, selectinload
+from sqlalchemy.orm import Session, joinedload, object_session, selectinload
 from sqlalchemy.orm.attributes import set_committed_value
 
 from refurblog.models import (
@@ -86,17 +92,11 @@ def every_device(db: Session, parts: list[Part] | None = None) -> list[Device]:
 def add_device(db: Session, values: dict, form_key: str) -> int:
     """Save a new device and return its id. The same form sent twice adds one device."""
     db.rollback()
-    device = Device(**values, form_key=form_key)
     try:
-        if device.status in NOT_HERE_YET:
-            device.got_on = None
-        else:
-            device.number = next_number(db, device.got_on)
-        db.add(device)
+        device = new_device(db, values, form_key)
+        device_id = device.id  # After the commit this would be one more read, which could fail.
         if device.price_cents is not None:
             remember_rate(db, device.currency, device.rate)
-        db.flush()
-        device_id = device.id  # After the commit this would be one more read, which could fail.
         db.commit()
     except IntegrityError:
         # This also gives the number back.
@@ -106,6 +106,26 @@ def add_device(db: Session, values: dict, form_key: str) -> int:
             raise
         return first
     return device_id
+
+
+def new_device(db: Session, values: dict, form_key: str, number: str | None = None) -> Device:
+    """Add a device. It gets the next number once it is here, or keeps the one it had in another RefurbLog.
+
+    With a number it has been here, so it also needs the date. Raises ValueError without one.
+    """
+    device = Device(**values, form_key=form_key)
+    if number is not None:
+        if device.got_on is None:
+            raise ValueError("A device with a number needs the date it arrived")
+        keep_number(db, number)
+        device.number = number
+    elif device.status in NOT_HERE_YET:
+        device.got_on = None
+    else:
+        device.number = next_number(db, device.got_on)
+    db.add(device)
+    db.flush()
+    return device
 
 
 def change_device(db: Session, device_id: int, values: dict) -> bool:
@@ -219,10 +239,18 @@ def move_to_for_parts(db: Session, device_id: int, seen: str | None = None) -> b
     if seen is not None and waiting_state(device) != seen:
         db.rollback()
         raise DeviceChanged
-    release_parts(device)
-    device.status = "for_parts"
+    put_in_pile(device)
     db.commit()
     return True
+
+
+def put_in_pile(device: Device) -> None:
+    """Put a device into the For parts pile. Raises PartDoesNotFit if can_be_for_parts says no."""
+    if not can_be_for_parts(device):
+        raise PartDoesNotFit
+    release_parts(device)
+    device.status = "for_parts"
+    object_session(device).flush()
 
 
 def parts_elsewhere(device: Device) -> list[Part]:
@@ -295,4 +323,24 @@ def next_number(db: Session, day: date) -> str:
             index_elements=[NumberDay.day], set_={"last": NumberDay.last + 1}
         ).returning(NumberDay.last)
     )
+    return _number(day, counter)
+
+
+def keep_number(db: Session, number: str) -> None:
+    """Never give out this number or a lower one of that day again. Raises ValueError if it is not a number."""
+    match = re.fullmatch(r"([0-9]{8})-([0-9]{2,9})", number)
+    if not match:
+        raise ValueError(f"This is not a number of a device: {number}")
+    day, counter = datetime.strptime(match[1], "%Y%m%d").date(), int(match[2])
+    if counter < 1 or _number(day, counter) != number:
+        raise ValueError(f"This is not a number of a device: {number}")
+    first = insert(NumberDay).values(day=day, last=counter)
+    db.execute(
+        first.on_conflict_do_update(
+            index_elements=[NumberDay.day], set_={"last": func.max(NumberDay.last, counter)}
+        )
+    )
+
+
+def _number(day: date, counter: int) -> str:
     return f"{day:%Y%m%d}-{counter:02}"
