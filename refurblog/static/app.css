@@ -73,6 +73,23 @@ a {
   outline-offset: 2px;
 }
 
+/* Above the header on every page of the demo. */
+.demo-line {
+  margin-top: 12px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  background: var(--dark-blue);
+  color: #FFFFFF;
+}
+
+.demo-line strong {
+  margin-right: 6px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--amber);
+  color: var(--text);
+}
+
 header {
   display: flex;
   align-items: center;
@@ -177,6 +194,16 @@ header {
     background: var(--card);
     color: inherit;
     box-shadow: 0 12px 32px rgb(20 33 46 / 22%);
+  }
+
+  /* The header is lower in the demo, and how much depends on the lines of the text above it. */
+  .demo-line ~ header {
+    anchor-name: --header;
+  }
+
+  .demo-line ~ .menu:popover-open, .demo-line ~ main .menu:popover-open {
+    top: 152px;  /* Older browsers only know this. It is enough for three lines. */
+    top: calc(anchor(--header bottom) - 4px);
   }
 
   .menu .button {

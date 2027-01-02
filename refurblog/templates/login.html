@@ -12,7 +12,11 @@
   <div class="field">
     <label for="password">Password</label>
     <input type="password" id="password" name="password" autocomplete="current-password" required
+      {%- if is_demo %} value="{{ demo_password }}"{% endif %}
       {%- if error %} aria-describedby="password-error" aria-invalid="true"{% endif %}>
+    {%- if is_demo %}
+    <p class="hint">The password of the demo is {{ demo_password }}. It is filled in already.</p>
+    {%- endif %}
     {% if error %}
     <p class="error" id="password-error">{{ error }}</p>
     {% endif %}

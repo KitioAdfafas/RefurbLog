@@ -10,7 +10,8 @@
   <script src="{{ url_for('static', filename='htmx-2.0.11.min.js') }}" defer></script>
   {% block scripts %}{% endblock %}
 </head>
-<body>
+<body>{% if is_demo %}
+  <p class="demo-line"><strong>DEMO</strong> Everything here is made up. It starts over every day and with every restart.</p>{% endif %}
   <header>
     <a class="brand" href="/">RefurbLog</a>
     {% if g.logged_in %}

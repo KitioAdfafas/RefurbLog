@@ -29,10 +29,10 @@
     {{ wait_field("high_wait_months", "Battery " ~ low_battery ~ "% or more, after", "months") }}
     <button class="button">Save</button>
   </form>
-  {% include "_settings_email.html" %}
+  {% if not is_demo %}{% include "_settings_email.html" %}{% endif %}
   </div>
   <div class="settings-column">
-  {% include "_settings_backups.html" %}
+  {% if not is_demo %}{% include "_settings_backups.html" %}{% endif %}
   {% if locked %}
   <section class="card">
     <h2>Home currency</h2>
@@ -53,6 +53,7 @@
     <button class="button">Save</button>
   </form>
   {% endif %}
+  {% if not is_demo -%}
   <section class="card" id="password">
     <h2>Password</h2>
     {% if request.args.password == "changed" %}
@@ -60,6 +61,7 @@
     {% endif %}
     <a class="button quiet" href="{{ url_for('login.change_password') }}">Change password</a>
   </section>
+  {%- endif %}
   </div>
 </div>
 {% endblock %}

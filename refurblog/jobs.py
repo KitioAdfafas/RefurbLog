@@ -114,15 +114,16 @@ class Scheduler(BackgroundScheduler):
         return most if wait is None else min(wait, most)
 
 
-def start_jobs(app: Flask, data_dir: Path) -> None:
+def start_jobs(app: Flask, data_dir: Path, run: bool = True) -> None:
     """Look every minute if a backup or an email is due.
 
-    The first look is right away, and the start does not wait for it.
+    The first look is right away, and the start does not wait for it. Without `run` nothing is ever started,
+    and nobody is told that a backup is missing.
     """
     jobs = Jobs(data_dir, clock.now())
     app.extensions["refurblog_jobs"] = jobs
-    app.add_template_global(partial(warning_now, app), "backup_warning")
-    if not belongs_here():
+    app.add_template_global(partial(warning_now, app) if run else lambda: "", "backup_warning")
+    if not run or not belongs_here():
         return
     # UTC, so that it never skips or repeats an hour. Only clock.now() knows the time zone of the server.
     # Without these settings it drops a job that is late, such as after the computer slept.
