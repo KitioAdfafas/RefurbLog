@@ -8,8 +8,8 @@ MOST_LINES = 20_000
 
 # A spreadsheet calculates a text that starts like this.
 _FORMULA = re.compile(r"'*[=+\-@]")
-# It turns 12E5 into 1200000.
-_POWER = re.compile(r"'*[0-9]+[eE][0-9]+")
+# It turns 12E5 into 1200000, and 1.5E10 into 15000000000.
+_POWER = re.compile(r"'*[0-9]+(?:[.,][0-9]+)?[eE][+-]?[0-9]+")
 
 
 @dataclass(frozen=True)

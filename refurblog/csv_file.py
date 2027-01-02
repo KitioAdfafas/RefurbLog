@@ -8,10 +8,9 @@ import csv
 import re
 import zlib
 from collections.abc import Callable, Iterator, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from io import BytesIO, StringIO
-from itertools import pairwise
 from typing import BinaryIO
 from zipfile import ZIP_DEFLATED, ZIP_STORED, BadZipFile, ZipFile
 
@@ -28,6 +27,8 @@ NOT_READABLE = "RefurbLog cannot read this file. Use a CSV file, or the ZIP of a
 NOT_UTF8 = 'The letters in this file cannot be read safely. Save it as "CSV UTF-8" and choose it again.'
 UNKNOWN_COLUMNS = "RefurbLog does not know these columns. Compare them with the empty template."
 
+SPLIT = "may have an amount that is split in two. Write 12.50 with a point, and 12 as 12.00."
+IS_SPLIT = "This amount is split in two. Write 12.50 with a point, and 12 as 12.00."
 TWO_DECIMALS = "Use at most 2 decimals."
 FOUR_DIGITS = "Write the year with 4 digits."
 BOTH_ORDERS = (
@@ -95,12 +96,27 @@ class Mistake:
 
 
 @dataclass(frozen=True)
+class Pair:
+    """Two cells next to each other that can be one amount, such as 12 and 50."""
+
+    line: int
+    column: str
+    cell: str
+    next_column: str
+    next_cell: str
+
+
+@dataclass(frozen=True)
 class Upload:
-    """The lines of every file, by its table. `unknown` has the names of the columns that are not used."""
+    """The lines of every file, by its table. `unknown` has the names of the columns that are not used.
+
+    `pairs` has what can be an amount that was split in two, by its table. Only settle needs it.
+    """
 
     tables: dict[str, list[CsvLine]]
     unknown: list[str]
     mistakes: list[Mistake]
+    pairs: dict[str, list[Pair]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -137,12 +153,13 @@ def settle(upload: Upload, answers: Mapping[str, str]) -> tuple[Upload, list[Que
     """
     tables, mistakes, questions, notes = {}, list(upload.mistakes), [], []
     for table, lines in upload.tables.items():
+        mistakes.extend(_split_mistakes(table, upload.pairs.get(table, []), answers, questions))
         days, amounts = _names(table, "day"), _names(table, "amount")
         read_day = _day_reader(table, _cells(lines, days), answers, questions, notes)
         read_amount = _amount_reader(table, _cells(lines, amounts), answers, questions)
         readers = dict.fromkeys(days, read_day) | dict.fromkeys(amounts, read_amount)
         tables[table] = [_settled(table, line, readers, mistakes) for line in lines]
-    return Upload(tables, upload.unknown, mistakes), questions, notes
+    return Upload(tables, upload.unknown, mistakes, upload.pairs), questions, notes
 
 
 # Files
@@ -248,9 +265,15 @@ def _add_file(upload: Upload, text: str, is_alone: bool) -> None:
         if len(row) > len(header) or any(cell.strip() for cell in row[width:]):
             raise _broken(number, place)
         has_room = len(row) < len(header) or width < len(header)
-        if sign == "," and _has_split_amount(places, row, has_room):
-            text = "may have an amount that is split in two. Write 12.50 with a point, and 12 as 12.00."
-            raise FileProblem(f"{place}Line {number} {text}")
+        for index in _split_amounts(places, row) if sign == "," else ():
+            following = places[index + 1]
+            if has_room or (following and following.kind in ("text", "amount")):
+                raise FileProblem(f"{place}Line {number} {SPLIT}")
+            # No form would refuse a short number in these columns, so only a question can settle it.
+            if not following or following.kind in ("rate", "whole", "serial", "ref"):
+                name = following.name if following else header[index + 1] or "(no name)"
+                pair = Pair(number, places[index].name, row[index].strip(), name, row[index + 1].strip())
+                upload.pairs.setdefault(table, []).append(pair)
         if len(lines) == left:
             raise FileProblem(TOO_MANY_LINES)
         line = CsvLine(number, empty.copy())
@@ -320,33 +343,35 @@ def _rows(text: str, sign: str, place: str) -> Iterator[tuple[int, list[str]]]:
 
 
 def _reader(text: str, sign: str) -> Iterator[list[str]]:
-    return csv.reader(_short_lines(text), delimiter=sign, strict=True)
+    """What csv reads, but a line that is too long is an error. Line breaks inside a cell do not make it shorter."""
+    length = 0
+
+    def pieces() -> Iterator[str]:
+        nonlocal length
+        for piece in StringIO(text, newline=""):
+            length += len(piece)
+            if length > LONGEST_LINE:
+                raise csv.Error("The line is too long")
+            yield piece
+
+    for row in csv.reader(pieces(), delimiter=sign, strict=True):
+        length = 0
+        yield row
 
 
-def _short_lines(text: str) -> Iterator[str]:
-    for line in StringIO(text, newline=""):
-        if len(line) > LONGEST_LINE:
-            raise csv.Error("The line is too long")
-        yield line
+def _split_amounts(places: list[Column | None], row: list[str]) -> Iterator[int]:
+    """The places of amounts that a decimal comma without quotes could have split into two cells.
 
-
-def _has_split_amount(places: list[Column | None], row: list[str], has_room: bool) -> bool:
-    """If a decimal comma could have made two cells out of an amount.
-
-    With room for one more cell, the number of cells does not show it. In a full line, the last cell can have been
-    left out, and then a note of "50" gives it away. This can also refuse a good line, such as a price of 12 next to
-    a battery health of 50 in a line with room. But a wrong price is worse.
+    The number of cells does not always show it, because the last cell of a line can be left out. So this also finds
+    good cells, such as a price of 12 next to a battery health of 50. But a wrong price is worse.
     """
-    for index, (column, following) in enumerate(pairwise(places[: len(row)])):
+    for index, column in enumerate(places[: len(row) - 1]):
         if not column or column.kind not in _SPLIT:
-            continue
-        if not has_room and not (following and following.kind in ("text", "amount")):
             continue
         before, after = _SPLIT[column.kind]
         is_split = before.fullmatch(row[index].strip()) and after.fullmatch(row[index + 1].strip())
         if is_split and not _is_whole_amount(places[index + 1 :], row[index + 1 :]):
-            return True
-    return False
+            yield index
 
 
 def _is_whole_amount(places: list[Column | None], row: list[str]) -> bool:
@@ -396,6 +421,25 @@ def _answer(question: Question, answers: Mapping[str, str], questions: list[Ques
         return answer
     questions.append(question)
     return None
+
+
+def _split_mistakes(
+    table: str, pairs: list[Pair], answers: Mapping[str, str], questions: list[Question]
+) -> list[Mistake]:
+    """Asks if 12,50 is one amount or the cells of two columns. One amount is a mistake in each of these lines.
+
+    Every column with such amounts has a question of its own, because the answer can be different.
+    """
+    mistakes = []
+    for column in dict.fromkeys(pair.column for pair in pairs):
+        same = [pair for pair in pairs if pair.column == column]
+        first = same[0]
+        both = f"{first.cell},{first.next_cell}"
+        text = f"What does {both} mean in line {first.line} of {table}.csv?"
+        meanings = {"two": f"{column} {first.cell}, {first.next_column} {first.next_cell}", "one": f"{column} {both}"}
+        if _answer(Question(f"{table}-split-{column}", text, meanings), answers, questions) == "one":
+            mistakes.extend(Mistake(table, pair.line, column, IS_SPLIT) for pair in same)
+    return mistakes
 
 
 def _day_reader(

@@ -161,6 +161,7 @@ def test_every_line_of_an_export(full, comma):
 def test_texts_come_back_from_an_export():
     # These get a ' in an export, or start with one of their own.
     cells = ["=1+1", "'=1+1", "-5", "@home", "00123", "12E5", "'quoted'", "356938035643809.0", "  two  spaces "]
+    cells += ["3.5E+14", "1.5E10", "3,5e14", "1E+14", "'1.5E10", "5CD12E+5"]
     empty = {column.name: "" for column in TABLES["devices"]}
     lines = [empty | DEVICE | {"Serial number or IMEI": cell, "Note": cell} for cell in cells]
     target = BytesIO()
@@ -196,6 +197,8 @@ WIDE = {
     "empty names": (b"Type,Model,Status" + b"," * 4_900_000 + b"\nLaptop,A,Arrived\n", 1),
     "one name": (b"Type,Model,Status" + b",ab" * 1_600_000 + b"\nLaptop,A,Arrived\n", 1),
     "other names": (csv_of([[*DEVICE, *(f"{number:x}" for number in range(800_000))], ["x"] * 3]), 1),
+    "names with line breaks": (b"Type,Model,Status" + b',"ab\n"' * 800_000, 1),
+    "line with line breaks": (b"Type,Model,Status\nLaptop,A,Arrived" + b',"ab\n"' * 800_000, 2),
     "line": (b"Type,Model,Status\nLaptop,A,Arrived\n" + b"ab," * 1_600_000, 3),
 }
 
@@ -273,7 +276,6 @@ def test_rate_next_to_a_price_without_decimals(change):
 @pytest.mark.parametrize(
     "text",
     [
-        "Type,Model,Status,Price,Battery health\nLaptop,A,Arrived,12,50\n",  # no cell is missing
         "Type;Model;Status;Price;Battery health;Note\nLaptop;A;Arrived;12;50\n",  # a comma cannot split this one
         "Type,Model,Status,Price,Battery health,Note\nLaptop,A,Arrived,12.00,50\n",
         "Type,Model,Status,Price,Currency,Note\nLaptop,A,Arrived,12,EUR\n",
@@ -281,6 +283,70 @@ def test_rate_next_to_a_price_without_decimals(change):
 )
 def test_short_line_with_a_clear_amount(text):
     assert settle(read(text.encode()), {})[0].tables["devices"][0].cells["Price"] == "12.00"
+
+
+def test_question_about_an_amount_that_can_be_split():
+    # This can be a price of 12 and a battery of 50, or a price of 12,50 in a line without the last cell.
+    lines = ["Type,Model,Status,Price,Battery health", "Laptop,A,Arrived,,90"]
+    lines += ["Laptop,B,Arrived,12,50", "Laptop,C,Arrived,1,200"]
+    upload = read("\n".join(lines).encode())
+    answers = {"two": "Price 12, Battery health 50", "one": "Price 12,50"}
+    question = Question("devices-split-Price", "What does 12,50 mean in line 3 of devices.csv?", answers)
+    for given in ({}, {"devices-split-Price": "both"}):
+        assert settle(upload, given)[1:] == ([question], [])
+
+    settled, questions, _ = settle(upload, {"devices-split-Price": "two"})
+    assert (questions, settled.mistakes) == ([], [])
+    found = [(line.cells["Price"], line.cells["Battery health"]) for line in settled.tables["devices"]]
+    assert found == [("", "90"), ("12.00", "50"), ("1.00", "200")]
+
+    settled, questions, _ = settle(upload, {"devices-split-Price": "one"})
+    wrong = "This amount is split in two. Write 12.50 with a point, and 12 as 12.00."
+    assert questions == []
+    assert settled.mistakes == [Mistake("devices", line, "Price", wrong) for line in (3, 4)]
+
+
+def test_question_about_a_price_next_to_its_rate():
+    # This can be 12 at 50, or 12,50 at 61.5 without the last cell.
+    upload = read(b"Type,Model,Status,Currency,Price,Rate,Note\nLaptop,A,Arrived,EUR,12,50,61.5\n")
+    [question] = settle(upload, {})[1]
+    assert question.answers == {"two": "Price 12, Rate 50", "one": "Price 12,50"}
+
+
+def test_one_question_for_each_pair_of_columns():
+    lines = ["Type,Model,Status,Rate,Drive GB,Price,Battery health"]
+    lines += ["Laptop,A,Arrived,1,256,300.00,90", "Laptop,A,Arrived,1,256,12,50"]
+    upload = read("\n".join(lines).encode())
+    assert [(question.name, question.text) for question in settle(upload, {})[1]] == [
+        ("devices-split-Rate", "What does 1,256 mean in line 2 of devices.csv?"),
+        ("devices-split-Price", "What does 12,50 mean in line 3 of devices.csv?"),
+    ]
+    # An answer says nothing about the other columns.
+    assert [question.name for question in settle(upload, {"devices-split-Rate": "two"})[1]] == ["devices-split-Price"]
+    settled, questions, _ = settle(upload, {"devices-split-Rate": "two", "devices-split-Price": "one"})
+    assert questions == []
+    assert [(mistake.line, mistake.column) for mistake in settled.mistakes] == [(3, "Price")]
+
+
+@pytest.mark.parametrize("column", ["Drive GB", "Serial number or IMEI", "Lot", "My shelf", "Cost"])
+def test_question_names_the_next_column(column):
+    upload = read(f"Type,Model,Status,Rate,{column}\nLaptop,A,Arrived,61,4950\n".encode())
+    [question] = settle(upload, {})[1]
+    assert question.answers == {"two": f"Rate 61, {column} 4950", "one": "Rate 61,4950"}
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Type;Model;Status;Price;Battery health\nLaptop;A;Arrived;12;50\n",  # a comma cannot split this one
+        "Type,Model,Status,Price,Battery health\nLaptop,A,Arrived,12.00,50\n",
+        "Type,Model,Status,Price,Battery health\nLaptop,A,Arrived,12,\n",
+        "Type,Model,Status,Price,Bought on\nLaptop,A,Arrived,12,2026-12-24\n",
+    ],
+)
+def test_no_question_about_a_clear_amount(text):
+    upload, questions, _ = settle(read(text.encode()), {})
+    assert (upload.tables["devices"][0].cells["Price"], questions, upload.mistakes) == ("12.00", [], [])
 
 
 def test_files_in_a_zip_and_alone():
@@ -556,10 +622,10 @@ def test_damaged_imei(cell):
 
 
 def test_serial_that_only_looks_damaged():
-    cells = ["'12E5", "PF2E14", "'12.0", "356938035643809", "35-693803-564380-9", "1.5", "5CD12E+5"]
+    cells = ["'12E5", "PF2E14", "'12.0", "'3.5E+14", "356938035643809", "35-693803-564380-9", "1.5", "5CD12E+5"]
     upload = read(file_of(*({"Serial number or IMEI": cell} for cell in cells)))
     assert upload.mistakes == []
     found = [line.cells["Serial number or IMEI"] for line in upload.tables["devices"]]
-    assert found == ["12E5", "PF2E14", "12.0", *cells[3:]]
+    assert found == ["12E5", "PF2E14", "12.0", "3.5E+14", *cells[4:]]
     # Other texts can look like anything.
     assert read(file_of({"Model": "3.5E+14", "Note": "12.0"})).mistakes == []
