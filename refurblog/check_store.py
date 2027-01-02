@@ -66,7 +66,8 @@ def put_check(db: Session, device: Device, item: str, result: str, note: str, da
         device.checks.append(check)
     elif is_saved and not says_something:
         device.checks.remove(check)
-    db.flush()
+        db.flush()  # Otherwise the same item could come again before this row is gone.
+    # A new one is not flushed: an import has thousands, and that would more than double its time.
     return check
 
 

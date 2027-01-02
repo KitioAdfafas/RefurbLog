@@ -7,9 +7,9 @@ from sqlalchemy.exc import IntegrityError
 from test_lot_store import add_single, everything
 
 from refurblog import check_store
-from refurblog.check_store import CheckDoesNotFit, set_mark, set_note, set_result
+from refurblog.check_store import CheckDoesNotFit, put_check, set_mark, set_note, set_result
 from refurblog.device_store import change_device, delete_device
-from refurblog.models import CHECKS, MARKS, Check
+from refurblog.models import CHECKS, MARKS, Check, Device
 
 FIRST = date(2026, 12, 24)
 LATER = date(2026, 12, 27)
@@ -213,3 +213,12 @@ def test_database_refuses_impossible_checks(db, laptop, wrong, rule):
     db.execute(insert(Check).values(row(laptop)))
     with pytest.raises(IntegrityError, match=rf"{rule}\b"):
         db.execute(insert(Check).values(row(laptop, **{"item": "keyboard"} | wrong)))
+
+
+def test_item_that_goes_and_comes_back_before_the_commit(db, laptop):
+    assert set_result(db, laptop, "screen", "fail")
+    device = db.get(Device, laptop)
+    put_check(db, device, "screen", "not_tested", "", None)
+    put_check(db, device, "screen", "pass", "", LATER)
+    db.commit()
+    assert rows(db) == [(laptop, "screen", "pass", "", LATER)]
