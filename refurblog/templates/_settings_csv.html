@@ -1,0 +1,30 @@
+{# The Import and export box in Settings. The templates use the same choice of numbers as the export. #}
+{% from "_field_macros.html" import described, below with context %}
+<section class="card csv-box" id="csv">
+  <h2>Import and export</h2>
+  <form id="export" method="get" action="{{ url_for('import_page.export') }}">
+    <fieldset class="field">
+      <legend>Amounts in the file</legend>
+      <div class="choices">
+        <label><input type="radio" name="numbers" value="point" checked>12.50</label>
+        <label><input type="radio" name="numbers" value="comma">12,50</label>
+      </div>
+      <p class="hint">Pick the one your spreadsheet uses.</p>
+    </fieldset>
+    <button class="button">Export everything</button>
+    <p class="hint">A ZIP with CSV files. Without photos and settings.</p>
+  </form>
+  <form method="post" action="{{ url_for('import_page.upload', _anchor='csv') }}" enctype="multipart/form-data" novalidate>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="field">
+      <label for="files">Import</label>
+      <input type="file" id="files" name="files" multiple{{ described("files", "yes") }}>
+      {{ below("files", "The ZIP of an export, or CSV files. Nothing is saved before you confirm.") }}
+    </div>
+    <button class="button">Show preview</button>
+  </form>
+  <p class="templates">
+    <button class="line-link" form="export" formaction="{{ url_for('import_page.template') }}">Empty template: devices.csv</button>
+    <button class="line-link" form="export" formaction="{{ url_for('import_page.templates') }}">All templates (ZIP)</button>
+  </p>
+</section>

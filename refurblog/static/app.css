@@ -1682,6 +1682,187 @@ html:has(.trouble:not([hidden])) {
   }
 }
 
+/* Export and import. Both forms are in one box. */
+.csv-box {
+  scroll-margin-top: 12px;
+}
+
+.csv-box form {
+  display: grid;
+  gap: 12px;
+}
+
+.csv-box form + form {
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+}
+
+/* The browser says in it which files were chosen. */
+.field input[type="file"] {
+  padding: 5px;
+}
+
+input::file-selector-button {
+  min-height: 32px;
+  margin-right: 12px;
+  padding: 0 14px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--card);
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.templates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 24px;
+}
+
+/* Buttons that look like links, because they send the choice of the export too. */
+.templates button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/* The preview of an import. */
+.import-page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+
+.import-page, .title-line:has(+ .import-page), .title-line:has(+ .notice + .import-page) {
+  max-width: 1040px;
+}
+
+/* What it all costs, below how much it is. */
+.will-be-added .sums {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+}
+
+.questions {
+  gap: 20px;
+}
+
+.file-lines {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.file-lines li {
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+
+.file-lines li:last-child {
+  padding-bottom: 0;
+}
+
+.file-lines .hint {
+  display: block;
+}
+
+.mistakes {
+  border-collapse: collapse;
+}
+
+.mistakes th, .mistakes td {
+  padding: 10px 16px 10px 0;
+  border-top: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+
+.mistakes th {
+  border: 0;
+  color: var(--quiet);
+  font-weight: 500;
+}
+
+.import-buttons {
+  display: grid;
+  gap: 8px;
+}
+
+.import-buttons .button {
+  width: 100%;
+}
+
+@media (max-width: 899px) {
+  /* Every mistake is a block of its own. */
+  .mistakes, .mistakes tbody, .mistakes tr {
+    display: block;
+  }
+
+  .mistakes thead {
+    display: none;
+  }
+
+  .mistakes tr {
+    padding: 10px 0;
+    border-top: 1px solid var(--line);
+  }
+
+  .mistakes td {
+    display: block;
+    padding: 0;
+    border: 0;
+  }
+
+  /* The file and its line are beside each other. */
+  .mistakes td:nth-child(-n + 2) {
+    display: inline;
+    color: var(--quiet);
+  }
+
+  .mistakes td:nth-child(2) {
+    margin-left: -3px;
+  }
+
+  .mistakes td:nth-child(2)::before {
+    content: ", line ";
+  }
+
+  .mistakes td:nth-child(3) {
+    font-weight: 600;
+  }
+}
+
+@media (min-width: 900px) {
+  /* A name and its number stay close to each other. */
+  .will-be-added > div {
+    max-width: 320px;
+  }
+
+  .import-page form > .button {
+    justify-self: start;
+  }
+
+  .mistakes th, .mistakes td:nth-child(-n + 2) {
+    white-space: nowrap;
+  }
+
+  .import-buttons {
+    display: flex;
+  }
+
+  .import-buttons .button {
+    width: auto;
+  }
+}
+
 /* The shopping list and the stock. */
 .parts-page, .part-lists {
   display: grid;

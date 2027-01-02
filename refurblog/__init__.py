@@ -12,6 +12,7 @@ from refurblog.costs import init_costs
 from refurblog.database import get_db, init_database
 from refurblog.demo import demo_wanted, init_demo, start_demo
 from refurblog.devices import init_devices
+from refurblog.import_page import init_import_page
 from refurblog.jobs import start_jobs
 from refurblog.login import init_login
 from refurblog.lots import init_lots
@@ -70,6 +71,7 @@ def _put_together(data_dir: Path, is_demo: bool = False) -> Flask:
     init_money_page(app)
     init_sales(app)
     init_settings_page(app)
+    init_import_page(app)
     init_login(app)
     with app.app_context():
         finish_deletes(get_db())

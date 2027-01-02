@@ -5,7 +5,6 @@ import re
 import sqlite3
 from contextlib import closing
 from datetime import datetime
-from itertools import count
 from pathlib import Path
 
 from alembic import command
@@ -76,15 +75,21 @@ def copy_before(db_file: Path, backup_dir: Path, what: str) -> Path:
     return backup
 
 
-def keep_newest(backup_dir: Path, what: str, keep: int) -> None:
-    """Delete all but the newest copies of copy_before with this `what`. Any other file stays."""
-    copies = []
-    for file in backup_dir.iterdir():
-        # Two in the same second differ in the number at the end, and 10 comes after 9.
-        if match := re.fullmatch(rf"{re.escape(what)}-([0-9]{{8}}-[0-9]{{6}})(?:-([0-9]+))?\.db", file.name):
-            copies.append((match[1], int(match[2] or 1), file))
-    for *_, file in sorted(copies, reverse=True)[keep:]:
+def keep_newest(backup_dir: Path, what: str, keep: int, new: Path | None = None) -> None:
+    """Delete all but the newest copies of copy_before with this `what`. Any other file stays.
+
+    `new` is the copy that was just made. It always stays, also if the clock was set back and others look newer.
+    """
+    copies = _copies(backup_dir, what)
+    for file in sorted(copies, key=lambda file: (file == new, copies[file]), reverse=True)[keep:]:
         file.unlink(missing_ok=True)
+
+
+def _copies(backup_dir: Path, what: str) -> dict[Path, tuple[str, int]]:
+    """Every copy with this `what`, with its time and its number in that second. 10 comes after 9."""
+    pattern = re.compile(rf"{re.escape(what)}-([0-9]{{8}}-[0-9]{{6}})(?:-([0-9]+))?\.db")
+    matches = {file: pattern.fullmatch(file.name) for file in backup_dir.iterdir()}
+    return {file: (match[1], int(match[2] or 1)) for file, match in matches.items() if match}
 
 
 def _update(config: Config, scripts: ScriptDirectory, db_file: Path, backup_dir: Path) -> None:
@@ -150,13 +155,13 @@ def _save_backup(db_file: Path, backup_dir: Path) -> Path:
 
 
 def _unused_name(backup_dir: Path, what: str) -> Path:
-    """A name with the date and time. It gets a number if an older backup has the same name."""
-    name = f"{what}-{datetime.now():%Y%m%d-%H%M%S}"
-    backup = backup_dir / f"{name}.db"
-    numbers = count(2)
-    while backup.exists():
-        backup = backup_dir / f"{name}-{next(numbers)}.db"
-    return backup
+    """A name with the date and time. Another one in the same second gets the next number.
+
+    A lower number can be free again, but this copy would then look older than the others.
+    """
+    second = f"{datetime.now():%Y%m%d-%H%M%S}"
+    last = max((number for time, number in _copies(backup_dir, what).values() if time == second), default=0)
+    return backup_dir / f"{what}-{second}{f'-{last + 1}' if last else ''}.db"
 
 
 def _run_updates(config: Config, db_file: Path, backup: Path | None) -> None:

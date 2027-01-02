@@ -1,0 +1,139 @@
+{# What an import would do, or what it did. Every list stops after `most` lines, because a file can have thousands. #}
+{% extends "base.html" %}
+{% set here = "settings_page.show" %}
+{% block title %}{{ "Import" if done else "Import preview" }}{% endblock %}
+{% macro more(found) %}
+{% if found | length > most %}
+<p class="hint">And {{ found | length - most }} more</p>
+{% endif %}
+{% endmacro %}
+{% macro lines(found) %}
+<ul class="file-lines">
+  {% for one in found[:most] %}
+  <li><span class="hint">{{ one.table }}.csv, line {{ one.line }}</span> {{ one.text }}</li>
+  {% endfor %}
+</ul>
+{{ more(found) }}
+{% endmacro %}
+{% block content %}
+{% if done %}
+<section class="card form">
+  <h1>Import</h1>
+  <p role="status"><strong>Imported: {{ added | count_text }}.</strong></p>
+  {% if not is_demo %}
+  <p>A copy from before the import is in {{ copy }}.</p>
+  {% endif %}
+  <a class="button" href="{{ url_for('pages.home') }}">Show devices</a>
+</section>
+{% else %}
+<div class="title-line">
+  <h1>Import preview</h1>
+  <p>Nothing is saved yet.</p>
+</div>
+{% if notice %}
+<p class="notice" role="alert">{{ notice }}</p>
+{% endif %}
+<div class="import-page">
+  {% if questions %}
+  <form class="card questions" method="post" action="{{ url_for('import_page.answer', token=token) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    {% for question in questions %}
+    <fieldset class="field">
+      <legend>{{ question.text }}</legend>
+      <div class="choices">
+        {% for code, text in question.answers.items() %}
+        <label><input type="radio" name="{{ question.name }}" value="{{ code }}" required>{{ text }}</label>
+        {% endfor %}
+      </div>
+    </fieldset>
+    {% endfor %}
+    <button class="button">Apply</button>
+  </form>
+  {% endif %}
+  {% if mistakes %}
+  {% set one = mistakes | length == 1 %}
+  <section class="card">
+    <h2>{{ mistakes | length }} mistake{{ "" if one else "s" }}. Fix {{ "it" if one else "them" }} in the file and upload it again.</h2>
+    <table class="mistakes">
+      <thead>
+        <tr><th scope="col">File</th><th scope="col">Line</th><th scope="col">Column</th><th scope="col">What is wrong</th></tr>
+      </thead>
+      <tbody>
+        {% for one in mistakes[:most] %}
+        <tr><td>{{ one.table }}.csv</td><td>{{ one.line }}</td><td>{{ one.column }}</td><td>{{ one.text }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {{ more(mistakes) }}
+  </section>
+  {% endif %}
+  {% if plan and mistakes %}
+  {% if added %}
+  <p class="card">Will be added: {{ added | count_text }}</p>
+  {% endif %}
+  {% elif plan %}
+  <section class="card will-be-added">
+    {% if added %}
+    <h2>Will be added</h2>
+    <div>
+      {% for table, count in added.items() %}
+      <p class="amount-line"><span>{{ table | capitalize }}</span><strong>{{ count }}</strong></p>
+      {% endfor %}
+      {% if added.devices %}
+      <div class="sums">
+        <p class="amount-line"><span>Cost</span><strong>{{ plan.cost | money_text(home) }}</strong></p>
+        <p class="amount-line"><span>Profit</span><strong>{{ plan.profit | signed_text(home) }}</strong></p>
+      </div>
+      {% endif %}
+    </div>
+    {% else %}
+    <h2>There is nothing new in this upload.</h2>
+    {% endif %}
+    {% for rate in plan.rates %}
+    <p>{{ rate }}</p>
+    {% endfor %}
+  </section>
+  {% endif %}
+  {% if notes or answered or unknown %}
+  <section class="card">
+    <h2>How the files were read</h2>
+    {% for note in notes %}
+    <p>{{ note }}</p>
+    {% endfor %}
+    {% for question, answer in answered %}
+    <p>{{ question.text }} <strong>{{ answer }}</strong></p>
+    {% endfor %}
+    {% if unknown %}
+    <p>RefurbLog does not know these columns, so they are left out: {{ unknown[:most] | join(", ") }}
+      {%- if unknown | length > most %} and {{ unknown | length - most }} more{% endif %}.</p>
+    {% endif %}
+  </section>
+  {% endif %}
+  {% if plan and plan.warnings %}
+  <section class="card">
+    <h2>Check: {{ plan.warnings | length }} line{{ "s" if plan.warnings | length != 1 }}</h2>
+    {{ lines(plan.warnings) }}
+  </section>
+  {% endif %}
+  {% if plan and plan.skipped %}
+  <details class="card"{{ " open" if not mistakes }}>
+    <summary>Skipped: {{ plan.skipped | length }} line{{ "s" if plan.skipped | length != 1 }}</summary>
+    {{ lines(plan.skipped) }}
+  </details>
+  {% endif %}
+  <div class="import-buttons">
+    {% if added and not mistakes %}
+    <form method="post" action="{{ url_for('import_page.confirm', token=token) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="seen" value="{{ plan.state }}">
+      <button class="button">Import {{ ({"devices": added.devices} if added.devices else added) | count_text }}</button>
+    </form>
+    {% endif %}
+    <form method="post" action="{{ url_for('import_page.cancel', token=token) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button class="button quiet">Cancel</button>
+    </form>
+  </div>
+</div>
+{% endif %}
+{% endblock %}
